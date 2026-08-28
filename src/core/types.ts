@@ -15,8 +15,10 @@
 
 import type { StateSignature } from "./state";
 import type { CoverageSummary } from "../graph";
+import type { SaturationVerdict } from "../graph/coverage";
 export type { StateSignature } from "./state";
 export type { CoverageSummary } from "../graph";
+export type { SaturationVerdict } from "../graph/coverage";
 
 // ---------------------------------------------------------------------------
 // Seeded randomness
@@ -881,6 +883,8 @@ export interface BacktestReport {
     actions: number;
     /** Behavioural coverage over the application state graph. */
     coverage?: CoverageSummary;
+    /** Whether further runs of the same scenarios are still discovering ground. */
+    saturation?: SaturationVerdict;
     /** What the session cost in tokens. Absent when no provider bills. */
     usage?: ProviderUsage;
   };

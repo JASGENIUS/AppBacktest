@@ -157,6 +157,14 @@ export function printReport(report: BacktestReport, outDirAbs: string): void {
           (extras.length ? ` · ${extras.join(", ")}` : ""),
       ),
     );
+    // Only surfaced when it changes what you should do next. "still
+    // discovering" is the normal case and does not need a line.
+    const sat = t.saturation;
+    if (sat?.kind === "saturated") {
+      console.log(pc.yellow(`  ⤓ exploration saturated — ${sat.reason}`));
+    } else if (sat?.kind === "narrow") {
+      console.log(pc.magenta(`  ⤒ narrow coverage — ${sat.reason}`));
+    }
   }
   if (t.usage) {
     const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));

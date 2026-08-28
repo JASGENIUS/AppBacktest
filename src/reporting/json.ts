@@ -11,6 +11,7 @@ import type {
 } from "../core/types";
 import { countByCategory } from "../findings";
 import { buildStateGraph, summarizeCoverage } from "../graph";
+import { detectSaturation, discoveryCurve } from "../graph/coverage";
 
 export function buildReport(args: {
   records: RunRecord[];
@@ -72,7 +73,12 @@ export function buildReport(args: {
   // Coverage is derived from the same records the report describes, so it
   // costs nothing extra and stays consistent with the findings beside it.
   const coverage = summarizeCoverage(buildStateGraph(records));
-  if (coverage.states > 0) totals.coverage = coverage;
+  if (coverage.states > 0) {
+    totals.coverage = coverage;
+    // Whether more runs of these scenarios would still pay. Reported as a kind
+    // rather than a bare boolean so "narrow" is never mistaken for "done".
+    totals.saturation = detectSaturation(discoveryCurve(records));
+  }
 
   const findings = args.findings ?? [];
 

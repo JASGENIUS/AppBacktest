@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "appbacktestVersion": "0.1.0",
-  "runId": "pod_upload-3fe9d0eb-20260827224610",
+  "runId": "pod_upload-3fe9d0eb-20260828142617",
   "seed": "555001",
   "subSeed": "555001:pod_upload:1",
   "scenarioKey": "pod_upload",
@@ -43,7 +43,7 @@
       "count": 1
     }
   ],
-  "startedAt": "2026-08-28T06:46:15.291Z",
+  "startedAt": "2026-08-28T22:26:23.115Z",
   "steps": [
     {
       "index": 0,
@@ -85,12 +85,12 @@
       },
       "screenshot": "steps/000.png",
       "screenshotAfter": "steps/000-act.png",
-      "tsStart": "2026-08-28T06:46:15.638Z",
-      "tsEnd": "2026-08-28T06:46:15.765Z"
+      "tsStart": "2026-08-28T22:26:23.424Z",
+      "tsEnd": "2026-08-28T22:26:23.554Z"
     },
     {
       "index": 1,
-      "elapsedMs": 0,
+      "elapsedMs": 1,
       "preUrl": "http://localhost:4173/loads/38419",
       "perceptionDigest": "62ab739c58adf54555bfef45b6f977acd3b01c3ed71c1c4870c02c48618ab649",
       "state": {
@@ -133,12 +133,12 @@
       },
       "screenshot": "steps/001.png",
       "screenshotAfter": "steps/001-act.png",
-      "tsStart": "2026-08-28T06:46:15.765Z",
-      "tsEnd": "2026-08-28T06:46:16.297Z"
+      "tsStart": "2026-08-28T22:26:23.555Z",
+      "tsEnd": "2026-08-28T22:26:24.071Z"
     },
     {
       "index": 2,
-      "elapsedMs": 1,
+      "elapsedMs": 0,
       "preUrl": "http://localhost:4173/loads/38419",
       "perceptionDigest": "62ab739c58adf54555bfef45b6f977acd3b01c3ed71c1c4870c02c48618ab649",
       "state": {
@@ -180,8 +180,8 @@
       },
       "screenshot": "steps/002.png",
       "screenshotAfter": "steps/002-act.png",
-      "tsStart": "2026-08-28T06:46:16.298Z",
-      "tsEnd": "2026-08-28T06:46:16.366Z"
+      "tsStart": "2026-08-28T22:26:24.071Z",
+      "tsEnd": "2026-08-28T22:26:24.138Z"
     },
     {
       "index": 3,
@@ -230,8 +230,8 @@
       },
       "screenshot": "steps/003.png",
       "screenshotAfter": "steps/003-act.png",
-      "tsStart": "2026-08-28T06:46:16.366Z",
-      "tsEnd": "2026-08-28T06:46:16.748Z"
+      "tsStart": "2026-08-28T22:26:24.138Z",
+      "tsEnd": "2026-08-28T22:26:24.523Z"
     },
     {
       "index": 4,
@@ -266,7 +266,7 @@
         "transientEvents": [
           {
             "text": "Upload received",
-            "atMs": 1787899577121
+            "atMs": 1787955984883
           }
         ],
         "dialogs": [],
@@ -278,8 +278,8 @@
       },
       "screenshot": "steps/004.png",
       "screenshotAfter": "steps/004-act.png",
-      "tsStart": "2026-08-28T06:46:16.748Z",
-      "tsEnd": "2026-08-28T06:46:18.325Z"
+      "tsStart": "2026-08-28T22:26:24.523Z",
+      "tsEnd": "2026-08-28T22:26:26.088Z"
     },
     {
       "index": 5,
@@ -320,8 +320,8 @@
       },
       "screenshot": "steps/005.png",
       "screenshotAfter": "steps/005-act.png",
-      "tsStart": "2026-08-28T06:46:18.325Z",
-      "tsEnd": "2026-08-28T06:46:18.398Z"
+      "tsStart": "2026-08-28T22:26:26.088Z",
+      "tsEnd": "2026-08-28T22:26:26.154Z"
     }
   ],
   "observations": [],
@@ -361,7 +361,7 @@
         },
         "passed": false,
         "errored": false,
-        "actual": "[{\"at\":\"2026-08-28T06:46:17.118Z\",\"atMs\":1787899577118,\"bytes\":409600,\"filename\":\"upload.png\",\"id\":1,\"notes\":\"Delivered to dock 4\"},{\"at\":\"2026-08-28T06:46:17.118Z\",\"atMs\":1787899577118,\"bytes\":409600,\"filename\":\"upload.png\",\"id\":2,\"notes\":\"Delivered to dock 4\"}]",
+        "actual": "[{\"at\":\"2026-08-28T22:26:24.878Z\",\"atMs\":1787955984878,\"bytes\":409600,\"filename\":\"upload.png\",\"id\":1,\"notes\":\"Delivered to dock 4\"},{\"at\":\"2026-08-28T22:26:24.879Z\",\"atMs\":1787955984879,\"bytes\":409600,\"filename\":\"upload.png\",\"id\":2,\"notes\":\"Delivered to dock 4\"}]",
         "detail": "expected count 1, got 2",
         "attempts": 9
       }
@@ -374,5 +374,5 @@
     "reverseDiscrepancy": false,
     "passedWithObservations": false
   },
-  "finishedAt": "2026-08-28T06:46:23.735Z"
+  "finishedAt": "2026-08-28T22:26:31.473Z"
 }

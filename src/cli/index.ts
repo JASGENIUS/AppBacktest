@@ -22,6 +22,7 @@ import {
 } from "../index";
 import { readRunRecord } from "../engine/recorder";
 import { printReplayResult } from "../reporting/terminal";
+import { printCoverage } from "./coverage";
 import { initProject } from "./init";
 
 const program = new Command();
@@ -171,6 +172,19 @@ program
       process.exit(Math.min(gateFails, 100));
     } catch (err) {
       die(err);
+    }
+  });
+
+program
+  .command("coverage")
+  .description("what probes have explored, and which controls nobody has ever tried")
+  .option("--config <path>", "config file", "appbacktest.yaml")
+  .action((opts: { config: string }) => {
+    try {
+      printCoverage(opts.config);
+    } catch (err) {
+      console.error(pc.red((err as Error).message));
+      process.exit(1);
     }
   });
 
