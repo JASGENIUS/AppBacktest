@@ -8,6 +8,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Rng } from "../core/rng";
+import { stateSignature } from "../core/state";
 import { Redactor } from "../core/redaction";
 import { sha256, stableStringify } from "../core/hash";
 import { resolveUrl } from "../core/config";
@@ -181,6 +182,11 @@ async function executeConcurrentRun(
 
       const perception = await state.driver.perceive();
       const digest = perceptionDigestOf(perception.url, perception.elements);
+      const stateSig = stateSignature({
+        url: perception.url,
+        elements: perception.elements,
+        ...(perception.modalOpen ? { modalOpen: perception.modalOpen } : {}),
+      });
       const shotRel = `steps/${String(stepIndex).padStart(3, "0")}.png`;
       await state.driver.screenshot(join(runDirAbs, shotRel)).catch(() => {});
 
@@ -229,6 +235,7 @@ async function executeConcurrentRun(
         elapsedMs,
         preUrl: perception.url,
         perceptionDigest: digest,
+        state: stateSig,
         perception: {
           title: perception.title,
           elementCount: perception.elements.length,
@@ -479,6 +486,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunRecor
 
       const perception = await driver.perceive();
       const digest = perceptionDigestOf(perception.url, perception.elements);
+      const stateSig = stateSignature({
+        url: perception.url,
+        elements: perception.elements,
+        ...(perception.modalOpen ? { modalOpen: perception.modalOpen } : {}),
+      });
 
       const shotRel = `steps/${String(i).padStart(3, "0")}.png`;
       await driver.screenshot(join(runDirAbs, shotRel)).catch(() => {});
@@ -528,6 +540,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunRecor
         elapsedMs,
         preUrl: perception.url,
         perceptionDigest: digest,
+        state: stateSig,
         perception: {
           title: perception.title,
           elementCount: perception.elements.length,

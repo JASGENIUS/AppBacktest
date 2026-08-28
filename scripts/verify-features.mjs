@@ -358,7 +358,11 @@ function reportWithUx(level, extra = "") {
   const rel = "examples/expense-app/appbacktest.ux.yaml";
   const path = join(ROOT, rel);
   const base = readFileSync(join(ROOT, COVE), "utf8")
-    .replace(/^ux:\n(?:[ \t]+.*\n?)*/m, "") // drop the existing ux block
+    // Drop the existing ux block. \r? matters: on a Windows checkout git
+    // hands these files back as CRLF, so a bare \n never matches, the strip
+    // silently does nothing, and the appended key below produces a duplicate
+    // that fails YAML parsing. CI runs on Linux and never saw it.
+    .replace(/^ux:\r?\n(?:[ \t]+.*\r?\n?)*/m, "")
     .trimEnd();
   writeFileSync(path, `${base}\n\nux: { level: ${level}${extra} }\n`);
   try {

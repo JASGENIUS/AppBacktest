@@ -10,6 +10,7 @@ import type {
   RunSummary,
 } from "../core/types";
 import { countByCategory } from "../findings";
+import { buildStateGraph, summarizeCoverage } from "../graph";
 
 export function buildReport(args: {
   records: RunRecord[];
@@ -67,6 +68,11 @@ export function buildReport(args: {
     acc.outputTokens += u.outputTokens;
     acc.cacheReadTokens = (acc.cacheReadTokens ?? 0) + (u.cacheReadTokens ?? 0);
   }
+
+  // Coverage is derived from the same records the report describes, so it
+  // costs nothing extra and stays consistent with the findings beside it.
+  const coverage = summarizeCoverage(buildStateGraph(records));
+  if (coverage.states > 0) totals.coverage = coverage;
 
   const findings = args.findings ?? [];
 

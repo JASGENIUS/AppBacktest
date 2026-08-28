@@ -13,6 +13,11 @@
  *     seed is provenance; replay never re-derives anything from it.
  */
 
+import type { StateSignature } from "./state";
+import type { CoverageSummary } from "../graph";
+export type { StateSignature } from "./state";
+export type { CoverageSummary } from "../graph";
+
 // ---------------------------------------------------------------------------
 // Seeded randomness
 // ---------------------------------------------------------------------------
@@ -400,6 +405,14 @@ export interface StepRecord {
   preUrl: string;
   /** Stable hash of the pre-action perception (url + element descriptors). */
   perceptionDigest: string;
+  /**
+   * Semantic state identity for the application state graph. Deliberately
+   * coarser than perceptionDigest, which is exact by design — see core/state.ts
+   * for why a graph keyed on the exact digest cannot report coverage.
+   * Optional so records written before the graph existed still parse.
+   */
+
+  state?: StateSignature;
   perception: {
     title: string;
     elementCount: number;
@@ -866,6 +879,8 @@ export interface BacktestReport {
     byFailureKind: Partial<Record<FailureKind, number>>;
     /** Actions the probes performed across the session. */
     actions: number;
+    /** Behavioural coverage over the application state graph. */
+    coverage?: CoverageSummary;
     /** What the session cost in tokens. Absent when no provider bills. */
     usage?: ProviderUsage;
   };

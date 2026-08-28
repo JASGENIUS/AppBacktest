@@ -143,6 +143,21 @@ export function printReport(report: BacktestReport, outDirAbs: string): void {
   if (kinds.length > 0) {
     console.log(pc.dim(`  failure kinds: ${kinds.map(([k, v]) => `${k}=${v}`).join("  ")}`));
   }
+  if (t.coverage) {
+    const c = t.coverage;
+    const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+    const extras = [
+      c.unexploredControls > 0 ? `${plural(c.unexploredControls, "control")} never tried` : "",
+      c.deadEnds > 0 ? plural(c.deadEnds, "dead-end") : "",
+    ].filter(Boolean);
+    console.log(
+      pc.dim(
+        `  coverage: ${plural(c.states, "state")} across ${plural(c.routes, "route")}, ` +
+          `${plural(c.transitions, "transition")}` +
+          (extras.length ? ` · ${extras.join(", ")}` : ""),
+      ),
+    );
+  }
   if (t.usage) {
     const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
     const cached =
