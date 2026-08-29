@@ -104,6 +104,29 @@ function activatedControl(step: StepRecord): string | undefined {
   return controlKey(t.role, t.name);
 }
 
+/**
+ * The state ids and edge keys a single record contributes.
+ *
+ * Shared with the discovery curve so the two can never disagree about what
+ * counts as "new ground", and so the curve can be computed in one pass instead
+ * of rebuilding the whole graph once per run.
+ */
+export function recordFootprint(record: RunRecord): { states: string[]; edges: string[] } {
+  if (record.replayOf) return { states: [], edges: [] };
+  const steps = record.steps.filter((s) => s.state);
+  const states: string[] = [];
+  const edges: string[] = [];
+  for (let i = 0; i < steps.length; i++) {
+    const sig = steps[i]!.state!;
+    states.push(sig.id);
+    const next = steps[i + 1];
+    if (!next?.state) continue;
+    states.push(next.state.id);
+    edges.push(`${sig.id}->${next.state.id}:${edgeLabel(steps[i]!.action, steps[i]!.target?.name)}`);
+  }
+  return { states, edges };
+}
+
 export function buildStateGraph(records: RunRecord[]): StateGraph {
   const graph: StateGraph = { nodes: new Map(), edges: new Map(), unexplored: [] };
   // Controls a run actually activated, keyed by state — the complement of this

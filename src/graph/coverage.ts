@@ -20,7 +20,7 @@
  */
 
 import type { RunRecord } from "../core/types";
-import { buildStateGraph } from "./index";
+import { buildStateGraph, recordFootprint } from "./index";
 
 export interface DiscoveryPoint {
   /** 1-based ordinal of the run within the session. */
@@ -46,24 +46,40 @@ export function discoveryCurve(records: RunRecord[]): DiscoveryPoint[] {
   const originals = records.filter((r) => !r.replayOf);
   const ordered = [...originals].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
 
+  // Single pass with running sets. The obvious implementation — rebuild the
+  // graph over records 0..i for each i — is quadratic, and a long session is
+  // exactly when someone wants this number.
+  const seenStates = new Set<string>();
+  const seenEdges = new Set<string>();
   const points: DiscoveryPoint[] = [];
-  let prevStates = 0;
-  let prevTransitions = 0;
 
   for (let i = 0; i < ordered.length; i++) {
-    const graph = buildStateGraph(ordered.slice(0, i + 1));
-    const states = graph.nodes.size;
-    const transitions = graph.edges.size;
+    const record = ordered[i]!;
+    const { states, edges } = recordFootprint(record);
+
+    let newStates = 0;
+    for (const id of states) {
+      if (!seenStates.has(id)) {
+        seenStates.add(id);
+        newStates += 1;
+      }
+    }
+    let newTransitions = 0;
+    for (const key of edges) {
+      if (!seenEdges.has(key)) {
+        seenEdges.add(key);
+        newTransitions += 1;
+      }
+    }
+
     points.push({
       index: i + 1,
-      runId: ordered[i]!.runId,
-      scenarioKey: ordered[i]!.scenarioKey,
-      newStates: states - prevStates,
-      newTransitions: transitions - prevTransitions,
-      totalStates: states,
+      runId: record.runId,
+      scenarioKey: record.scenarioKey,
+      newStates,
+      newTransitions,
+      totalStates: seenStates.size,
     });
-    prevStates = states;
-    prevTransitions = transitions;
   }
   return points;
 }

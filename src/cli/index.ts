@@ -23,6 +23,7 @@ import {
 import { readRunRecord } from "../engine/recorder";
 import { printReplayResult } from "../reporting/terminal";
 import { printCoverage } from "./coverage";
+import { runMutations } from "./mutate";
 import { initProject } from "./init";
 
 const program = new Command();
@@ -172,6 +173,30 @@ program
       process.exit(Math.min(gateFails, 100));
     } catch (err) {
       die(err);
+    }
+  });
+
+program
+  .command("mutate")
+  .description("perturb a path a probe already walked and see whether the app still holds")
+  .option("--config <path>", "config file", "appbacktest.yaml")
+  .option("--limit <n>", "how many mutations to run", "6")
+  .option("--seed <seed>", "seed for mutation selection (default: the source run's seed)")
+  .option("--run <runId>", "mutate this run instead of the best candidate")
+  .action(async (opts: { config: string; limit: string; seed?: string; run?: string }) => {
+    try {
+      const broke = await runMutations({
+        configPath: opts.config,
+        limit: Math.max(1, Number(opts.limit) || 6),
+        ...(opts.seed ? { seed: opts.seed } : {}),
+        ...(opts.run ? { runId: opts.run } : {}),
+      });
+      // Exit code is the number of mutations that broke something, matching
+      // `run`: non-zero means it found something, not that the tool failed.
+      process.exit(Math.min(broke, 100));
+    } catch (err) {
+      console.error(pc.red((err as Error).message));
+      process.exit(1);
     }
   });
 
