@@ -149,6 +149,8 @@ async function executeConcurrentRun(
       workDir: join(runDirAbs, `actor-${actor.name}`),
       uploadSizeKB: actor.persona.uploadSizeKB,
       uploadSeed: `${plan.subSeed}:${actor.name}:upload`,
+      chaos: config.chaos,
+      chaosSeed: `${plan.subSeed}:${actor.name}`,
       redactor: new Redactor(config.redaction),
       ...(config.browser.watch ? { watch: true, goal: `${actor.name}: ${actor.goal}` } : {}),
     }),
@@ -221,6 +223,7 @@ async function executeConcurrentRun(
         .then(() => actShotRel)
         .catch(() => undefined);
 
+      const chaosThisStep = state.driver.drainChaos?.() ?? [];
       const incidents = state.driver.drainIncidents();
       prevEnd = Date.now();
 
@@ -244,6 +247,7 @@ async function executeConcurrentRun(
         action: recordedAction,
         ...(outcome.resolvedTarget ?? preTarget ? { target: outcome.resolvedTarget ?? preTarget } : {}),
         perturbations: outcome.perturbations,
+        ...(chaosThisStep.length ? { chaos: chaosThisStep } : {}),
         incidents,
         result: {
           ok: outcome.ok,
@@ -468,6 +472,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunRecor
     workDir: runDirAbs,
     uploadSizeKB: plan.persona.uploadSizeKB,
     uploadSeed: `${plan.subSeed}:upload`,
+    chaos: config.chaos,
+    chaosSeed: plan.subSeed,
   });
 
   const steps: StepRecord[] = [];
@@ -525,6 +531,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunRecor
         .then(() => actShotRel)
         .catch(() => undefined);
 
+      const chaosThisStep = driver.drainChaos?.() ?? [];
       const incidents = driver.drainIncidents();
       prevEnd = Date.now();
 
@@ -551,6 +558,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunRecor
           ? { target: outcome.resolvedTarget ?? preTarget }
           : {}),
         perturbations: outcome.perturbations,
+        ...(chaosThisStep.length ? { chaos: chaosThisStep } : {}),
         incidents,
         result: {
           ok: outcome.ok,

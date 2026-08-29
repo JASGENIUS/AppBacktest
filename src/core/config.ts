@@ -177,6 +177,24 @@ const sourceSchema = z
   })
   .strict();
 
+const chaosRuleSchema = z
+  .object({
+    match: z.string().min(1),
+    effect: z.enum(["delay", "fail", "status", "offline"]),
+    delayMs: z.number().int().min(0).max(60000).optional(),
+    status: z.number().int().min(100).max(599).optional(),
+    probability: z.number().min(0).max(1).optional(),
+    methods: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
+
+const chaosSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    rules: z.array(chaosRuleSchema).default([]),
+  })
+  .strict();
+
 const replaySchema = z
   .object({
     beforeMs: z.number().int().min(0).max(600000).default(20000),
@@ -218,6 +236,7 @@ const configSchema = z
     ux: uxSchema.default({ level: "conservative", minConfidence: 0.7, maxRecommendations: 3 }),
     source: sourceSchema.default({ enabled: false, maxFiles: 4000 }),
     replay: replaySchema.default({ beforeMs: 20000, afterMs: 10000 }),
+    chaos: chaosSchema.default({ enabled: false, rules: [] }),
     outDir: z.string().min(1).default(".backtests"),
   })
   .strict()

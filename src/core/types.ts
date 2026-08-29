@@ -14,9 +14,11 @@
  */
 
 import type { StateSignature } from "./state";
+import type { ChaosConfig, ChaosEvent } from "../chaos";
 import type { CoverageSummary } from "../graph";
 import type { SaturationVerdict } from "../graph/coverage";
 export type { StateSignature } from "./state";
+export type { ChaosConfig, ChaosEvent, ChaosRule } from "../chaos";
 export type { CoverageSummary } from "../graph";
 export type { SaturationVerdict } from "../graph/coverage";
 
@@ -211,6 +213,8 @@ export interface AppBacktestConfig {
   ux: UxConfig;
   source: SourceConfig;
   replay: ReplayConfig;
+  /** Environmental chaos (spec 10). Off by default. */
+  chaos: ChaosConfig;
   /** Artifact root, default ".backtests". */
   outDir: string;
 }
@@ -425,6 +429,12 @@ export interface StepRecord {
   /** Captured AT DISPATCH TIME for element-targeted actions. */
   target?: ResilientLocator;
   perturbations: PerturbationEvent[];
+  /**
+   * Environmental conditions injected during this step (spec §10). Recorded so
+   * strict replay can force the identical conditions — a chaos-caused finding
+   * that only reproduces sometimes is not one you can hand to anyone.
+   */
+  chaos?: ChaosEvent[];
   incidents: IncidentDrain;
   result: StepResult;
   /**
@@ -766,6 +776,12 @@ export interface DriverOptions {
   watch?: boolean;
   /** Shown in the watch HUD. */
   goal?: string;
+  /** Environmental chaos rules. Off unless configured. */
+  chaos?: ChaosConfig;
+  /** Seed for chaos decisions — usually the run sub-seed. */
+  chaosSeed?: string;
+  /** Replay: force these exact events instead of rolling. */
+  forcedChaos?: ChaosEvent[];
   /** Masks sensitive values as evidence is captured. */
   redactor?: import("./redaction").Redactor;
   /** Absolute dir where the driver may write generated upload files. */
@@ -816,6 +832,8 @@ export interface BrowserDriver {
   screenshot(absPath: string): Promise<void>;
   /** Incidents accumulated since the last drain (console, network, toasts, dialogs, tab switches). */
   drainIncidents(): IncidentDrain;
+  /** Chaos events injected since the last drain. */
+  drainChaos(): ChaosEvent[];
   visibleText(): Promise<string>;
   currentUrl(): string;
   /** GET through the browser context's request client (cookies flow) — evaluators use this. */

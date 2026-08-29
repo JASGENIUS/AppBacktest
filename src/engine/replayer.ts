@@ -129,6 +129,8 @@ export async function replayRun(record: RunRecord, deps: ReplayDeps): Promise<Ru
       workDir: runDirAbs,
       uploadSizeKB: record.world.persona.uploadSizeKB,
       uploadSeed: `${record.subSeed}:upload`,
+      // Force the exact conditions the original run met. Replay draws no dice.
+      forcedChaos: record.steps.flatMap((s) => s.chaos ?? []),
     });
 
     try {

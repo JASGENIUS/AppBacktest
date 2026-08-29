@@ -27,6 +27,7 @@ import type {
   PerturbationEvent,
   ResilientLocator,
   StepErrorKind,
+  RngLike,
   TransientEvent,
 } from "../core/types";
 import {
@@ -39,6 +40,9 @@ import {
 } from "./perception";
 import { generateUploadPng } from "./uploads";
 import { Redactor } from "../core/redaction";
+import { Rng } from "../core/rng";
+import { DEFAULT_CHAOS, decideChaos, forcedDecisionFor } from "../chaos";
+import type { ChaosEvent } from "../chaos";
 
 const WAIT_CAP_MS = 2000;
 /** Watch mode pacing: slow every Playwright op, and let the cursor glide land. */
@@ -96,6 +100,10 @@ class PlaywrightDriver implements BrowserDriver {
   private tabSwitched = false;
   /** context.on("page") fires for our own first page too — never wire twice. */
   private wired = new WeakSet<Page>();
+  /** Chaos: seeded stream, request counter, and what actually got injected. */
+  private chaosRng: RngLike;
+  private chaosOrdinal = 0;
+  private chaosEvents: ChaosEvent[] = [];
   /** Actions dispatched so far — shown in the watch HUD. */
   private actCount = 0;
 
@@ -106,6 +114,10 @@ class PlaywrightDriver implements BrowserDriver {
     this.redactor =
       opts.redactor ??
       new Redactor({ enabled: false, fieldPatterns: [], valuePatterns: [], mask: "[redacted]" });
+    // Its own stream, forked by label rather than drawn from a shared counter,
+    // so enabling chaos cannot reshuffle the persona's perturbation rolls for
+    // the same seed.
+    this.chaosRng = new Rng(opts.chaosSeed ?? "chaos").fork("chaos");
   }
 
   async start(): Promise<void> {
@@ -131,6 +143,8 @@ class PlaywrightDriver implements BrowserDriver {
           }
         : { viewport: { width: 1280, height: 800 } },
     );
+    await this.installChaos();
+
     // Bind BEFORE the init script so in-page toasts reach Node the instant
     // they fire — a document that navigates away takes its DOM with it.
     await this.context.exposeFunction("__abtPushTransient", (text: string) => {
@@ -166,6 +180,82 @@ class PlaywrightDriver implements BrowserDriver {
       waitUntil: "domcontentloaded",
       timeout: Math.max(this.opts.actionTimeoutMs, 10_000),
     });
+  }
+
+  /**
+   * Route interception for environmental chaos.
+   *
+   * Every decision is drawn from the run's seeded stream and recorded, so a
+   * replay can force the identical conditions with no randomness at all — a
+   * finding that only reproduces sometimes is not one you can hand to anyone.
+   *
+   * Replay supplies `forcedChaos`, and then the recorded event list is the only
+   * source of truth: no rules are consulted and no dice are rolled.
+   */
+  private async installChaos(): Promise<void> {
+    const chaos = this.opts.chaos;
+    const forced = this.opts.forcedChaos;
+    if (!chaos?.enabled && !forced?.length) return;
+
+    const context = this.context;
+    if (!context) return;
+
+    await context.route("**/*", async (route) => {
+      const request = route.request();
+      const url = request.url();
+      const method = request.method();
+      const ordinal = this.chaosOrdinal++;
+
+      const decision = forced
+        ? forcedDecisionFor(forced, ordinal)
+        : decideChaos(chaos ?? DEFAULT_CHAOS, this.chaosRng, { url, method, ordinal });
+
+      if (!decision) {
+        await route.continue().catch(() => {});
+        return;
+      }
+
+      this.chaosEvents.push({
+        url: this.redactor.text(url),
+        method,
+        effect: decision.effect,
+        detail: decision.detail,
+        seq: ordinal,
+      });
+
+      try {
+        switch (decision.effect) {
+          case "delay":
+            // Hold the response, then let it through untouched. This is the
+            // condition that pairs with an impatient persona to produce a real
+            // double-submit against a healthy application.
+            await new Promise((r) => setTimeout(r, decision.rule.delayMs ?? 2000));
+            await route.continue();
+            break;
+          case "fail":
+          case "offline":
+            await route.abort("failed");
+            break;
+          case "status":
+            await route.fulfill({
+              status: decision.rule.status ?? 500,
+              contentType: "application/json",
+              body: JSON.stringify({ error: "injected by appbacktest chaos" }),
+            });
+            break;
+        }
+      } catch {
+        // The page may have navigated away mid-flight; a dead route is not a
+        // failure of the run.
+      }
+    });
+  }
+
+  /** Chaos events recorded so far, drained into the step record. */
+  drainChaos(): ChaosEvent[] {
+    const events = this.chaosEvents;
+    this.chaosEvents = [];
+    return events;
   }
 
   private wirePage(page: Page): void {
