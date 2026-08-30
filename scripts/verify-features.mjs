@@ -247,7 +247,12 @@ check("replay draws no randomness and consults no provider", () => {
 });
 
 check("promote copies the run into the committed failure library", () => {
-  rmSync(join(POD_OUT, "regressions"), { recursive: true, force: true });
+  // Only clear the fixture this check is about to create — NOT the whole
+  // directory. `regressions/` is the committed failure library the tool tells
+  // users to keep under review, and wiping it left every contributor with a
+  // dirty tree and a deleted fixture after running verification. The script
+  // must leave the repository exactly as it found it.
+  rmSync(join(POD_OUT, "regressions", promotedId), { recursive: true, force: true });
   const r = cli(["promote", promotedId, "--config", POD]);
   assert(r.code === 0, `promote failed: ${r.out.slice(0, 200)}`);
   assert(existsSync(join(POD_OUT, "regressions", promotedId, "record.json")), "fixture not written");
@@ -256,9 +261,13 @@ check("promote copies the run into the committed failure library", () => {
 
 check("regression gate is RED while the bug is present", () => {
   const r = cli(["regression", "--config", POD]);
-  assert(r.code === 1, `expected exit 1, got ${r.code}`);
+  // The gate being RED is the property under test; the exit code is a COUNT of
+  // reproducing fixtures, so asserting exactly 1 silently assumed the library
+  // held exactly one. That only held because this script used to wipe the
+  // committed fixtures first, which is the behaviour it now no longer has.
+  assert(r.code >= 1, `expected a non-zero (red) gate, got ${r.code}`);
   assert(/REPRODUCED/.test(r.out), "fixture did not reproduce");
-  return "✗ REPRODUCED · exit 1";
+  return `✗ REPRODUCED · exit ${r.code}`;
 });
 
 check("regression gate turns GREEN when the bug is fixed", () => {
@@ -273,6 +282,10 @@ check("list shows runs and promoted fixtures", () => {
   assert(r.code === 0, "list failed");
   assert(/runs:/.test(r.out) && /regressions:/.test(r.out), "sections missing");
   assert(r.out.includes(promotedId), "promoted fixture not listed");
+  // Last check that needs it, so remove the fixture this run created. Leaving
+  // it behind would add an untracked directory to the repository on every
+  // verification, which is how the committed library drifts in the first place.
+  rmSync(join(POD_OUT, "regressions", promotedId), { recursive: true, force: true });
   return "runs + regressions listed";
 });
 
