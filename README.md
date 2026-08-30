@@ -425,6 +425,35 @@ Nemotron-3-Super discovered the planted bug in its own way — it re-clicked
 created **three** POD records, and confidently reported success. The state
 check disagreed. That's the product.
 
+## Depth: one flag instead of a config session
+
+Nobody wants to choose a run count and a chaos rule set before finding out
+whether their signup form works.
+
+```bash
+npx appbacktest run --mode quick      # 1 probe, clean — fastest useful signal
+npx appbacktest run --mode standard   # a few probes, clean
+npx appbacktest run --mode deep       # more probes, writes held 2s
+npx appbacktest run --mode havoc      # many probes; writes crawl, and sometimes 500
+```
+
+Modes add no capability — they set knobs that already exist, and **print exactly
+what they changed**, because a preset that quietly alters how many probes run
+and whether the network is degraded would make two runs of "the same" command
+incomparable:
+
+```
+mode deep: runs: 3 → 6 · chaos: on — POST/PUT/PATCH/DELETE held 2000ms
+```
+
+The chaos presets target **state-changing requests** rather than a `/api/`
+path, because a path guess is wrong on most applications and then silently does
+nothing, whereas "the request that writes something" is where duplicate
+submissions and lost updates live.
+
+Chaos you configured yourself is never overridden — you have thought about your
+application harder than a preset can.
+
 ## Coverage-guided exploration
 
 A scripted test asks "does the path I predicted still work?". A single AI agent
@@ -610,7 +639,7 @@ final DOM.
 | Command | What it does | Exit code |
 |---|---|---|
 | `appbacktest init` | scaffold config + artifact tree | |
-| `appbacktest run [--seed N] [--scenario name] [--headed] [--watch]` | run the backtest, streaming every step (`--watch` = visible browser, slowed, cursor + HUD) | failed runs |
+| `appbacktest run [--seed N] [--scenario name] [--mode M] [--headed] [--watch]` | run the backtest, streaming every step (`--watch` = visible browser, slowed, cursor + HUD) | failed runs |
 | `appbacktest replay <runId>` | strict replay — recorded trace, recorded perturbations, **no LLM ever** | 0 fixed · 1 reproduced · 2 diverged · 3 inconclusive |
 | `appbacktest promote <runId>` | copy run + evidence into `.backtests/regressions/` (commit that dir) | |
 | `appbacktest regression` | strict-replay every fixture; REPRODUCED **and** DIVERGED fail the gate | gate failures |

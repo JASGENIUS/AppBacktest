@@ -25,6 +25,7 @@ import { printReplayResult } from "../reporting/terminal";
 import { printCoverage } from "./coverage";
 import { runMutations } from "./mutate";
 import { initProject } from "./init";
+import { MODES, isTestMode, type TestMode } from "../core/modes";
 
 const program = new Command();
 program
@@ -60,8 +61,12 @@ program
   .option("--scenario <name>", "run a single scenario")
   .option("--headed", "show the browser window", false)
   .option("--watch", "watch the probe: visible browser, slowed down, cursor + HUD", false)
-  .action(async (opts: { config: string; seed?: string; scenario?: string; headed: boolean; watch: boolean }) => {
+  .option("--mode <mode>", `depth preset: ${MODES.join(" | ")}`)
+  .action(async (opts: { config: string; seed?: string; scenario?: string; headed: boolean; watch: boolean; mode?: string }) => {
     try {
+      if (opts.mode && !isTestMode(opts.mode)) {
+        throw new Error(`unknown mode "${opts.mode}" — one of: ${MODES.join(", ")}`);
+      }
       const seed = opts.seed ?? String(Math.floor(Math.random() * 900000) + 100000);
       console.log(`${pc.bold("AppBacktest")} ${pc.dim(`v${appbacktestVersion}`)} · seed ${pc.bold(seed)}`);
       if (opts.watch) console.log(pc.dim("watch mode: slowed down so you can follow along\n"));
@@ -71,6 +76,7 @@ program
         scenario: opts.scenario,
         headed: opts.headed,
         watch: opts.watch,
+        ...(opts.mode ? { mode: opts.mode as TestMode } : {}),
       });
       process.exit(Math.min(report.totals.failed + report.totals.setupFailed, 100));
     } catch (err) {

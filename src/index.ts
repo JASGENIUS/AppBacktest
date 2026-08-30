@@ -23,6 +23,7 @@ import { buildFindings, sortFindings } from "./findings";
 import { correlateSource } from "./findings/source";
 import { buildUxFindings } from "./ux";
 import { preflight } from "./cli/preflight";
+import { applyMode, type TestMode } from "./core/modes";
 import type {
   AppBacktestConfig,
   BacktestReport,
@@ -41,6 +42,8 @@ export interface RunBacktestArgs {
   headed?: boolean;
   /** Visible browser, slowed down, with a drawn cursor + HUD. Implies headed. */
   watch?: boolean;
+  /** Depth preset (spec 21). Overrides runs, and enables chaos unless you configured your own. */
+  mode?: TestMode;
   /** Print per-step progress to the terminal (default true). */
   print?: boolean;
   events?: EngineEvents;
@@ -63,7 +66,20 @@ export function loadContext(configPath: string): BacktestContext {
 
 export async function runBacktest(args: RunBacktestArgs): Promise<BacktestReport> {
   const ctx = loadContext(args.configPath);
-  const { config, configDir, outDirAbs } = ctx;
+  const { configDir, outDirAbs } = ctx;
+  let config = ctx.config;
+
+  if (args.mode) {
+    // Printed rather than applied silently: a preset that quietly changes how
+    // many probes run and whether the network is degraded would make two runs
+    // of "the same" command incomparable without saying why.
+    const applied = applyMode(config, args.mode);
+    config = applied.config;
+    if (args.print !== false) {
+      console.log(`mode ${applied.mode}: ${applied.changes.join(" · ")}`);
+    }
+  }
+
   if (args.headed || args.watch) config.browser.headless = false;
   if (args.watch) config.browser.watch = true;
 
