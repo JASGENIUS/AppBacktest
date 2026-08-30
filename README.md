@@ -50,6 +50,7 @@ cannot see.
 | **[Use it with your AI agent](#use-it-with-your-ai-agent)** | the loop, and what your agent reads out of the report |
 | **[The agent prompt](#the-agent-prompt)** | copy-paste, for Claude Code / Cursor / Codex |
 | **[Claude skill](https://github.com/JASGENIUS/appbacktest-skill)** | install once, and Claude reaches for it on its own |
+| **[Coverage-guided exploration](#coverage-guided-exploration)** | what nobody has tried yet, and mutation + chaos |
 | **[Install](#install)** | three commands, no API key |
 | **[Use it manually](#use-it-manually)** | write a goal, run it, read the report yourself |
 
@@ -424,6 +425,132 @@ Nemotron-3-Super discovered the planted bug in its own way — it re-clicked
 created **three** POD records, and confidently reported success. The state
 check disagreed. That's the product.
 
+## Coverage-guided exploration
+
+A scripted test asks "does the path I predicted still work?". A single AI agent
+asks "can I find a bug?". Neither knows **where it has already been**, so both
+re-walk the same ground forever.
+
+AppBacktest builds a semantic state graph from the runs on disk, so it can
+answer the question that actually matters: *what has nobody tried yet?*
+
+```bash
+npx appbacktest coverage
+```
+
+```
+Behavioural coverage · 4 runs
+  2 states · 2 routes · 5 transitions
+
+Discovery (new states per run)
+  run  1  ██ +2 → 2
+  run  2  ·  +0 → 2
+  run  3  ·  +0 → 2
+
+  NARROW  4 runs only ever reached 2 distinct states — the curve is flat
+          because the scenarios are narrow, not because the app is covered.
+
+Never tried (1 control; most-passed-by first)
+  link|podhaul  on /loads/:id · 20 probe visit(s)
+    goal: Starting from `/loads/:id`, follow "podhaul" and confirm you end
+          up somewhere sensible.
+```
+
+Three things are load-bearing here.
+
+**State identity is deliberately coarse.** `/loads/38419` and `/loads/77777`
+are one state; a list rendering ten rows and the same list rendering eleven are
+one state. Without that, a data-driven application mints a fresh state on every
+run and coverage never converges.
+
+**A flat curve has two causes**, and they need opposite advice. `SATURATED`
+means the app was covered and more runs will not pay. `NARROW` means the curve
+is flat because the scenarios never went anywhere. Collapsing those into one
+boolean would tell you that you are finished when you have barely started.
+
+**The frontier becomes work, not a chart.** Each never-tried control comes with
+a goal you can paste into a scenario — phrased as intent, never as a click,
+because a scripted click reduces a probe to a macro and skips the getting-lost
+that finds bugs.
+
+## Behavioural mutation
+
+Traditional fuzzing mutates program input. This mutates what a person *did*:
+take a path a probe actually walked, perturb it the way real users perturb
+things, and see whether the app still holds.
+
+```bash
+npx appbacktest mutate
+```
+
+```
+Mutating pod_upload · pod_upload-40c629d3 · PASS
+  21 possible mutations, running 6 (seed 555001)
+
+  1/6 abandon_midway — abandons the task straight after "Upload POD"
+      ✓ held
+  2/6 back_then_continue — goes back after "Upload POD", then continues
+      ✗ broke  → npx appbacktest promote pod_upload-40c629d3-20260829142404
+  4/6 omit_action — skips "Load #38419 …" entirely and carries on
+      – unreachable  the mutated path could not be followed
+  6/6 repeat_action — presses "Upload POD" twice, the way an impatient
+      person does when nothing seems to happen
+      ✗ broke  → npx appbacktest promote pod_upload-40c629d3-20260829142434
+
+  5 of 6 mutations were followable · 2 broke the app  ·  1 unreachable
+```
+
+Eight kinds, all seeded: repeat a committing action, omit a step, swap adjacent
+steps, go back mid-flow, blank an input, paste 5,000 characters, type
+right-to-left marks and combining accents, abandon part-way.
+
+**`unreachable` is a separate outcome on purpose.** Omitting a navigation step
+does not test the application — it removes the control the next step needed, so
+the probe gives up and the checks fail for reasons that have nothing to do with
+your code. Counting that as a breakage would bury the real findings in noise.
+
+A mutation that breaks something is an ordinary failing run: promote it and it
+becomes a regression fixture like any other.
+
+## Chaos: find the bug without planting it
+
+People do not use software under laboratory conditions. Most interesting
+failures are not "the code is wrong" but "the code is right and the network was
+not", and no amount of clicking a healthy app will surface them.
+
+```yaml
+chaos:
+  enabled: true
+  rules:
+    - match: "/api/loads/"
+      effect: delay          # delay · fail · status · offline
+      delayMs: 2500
+      methods: [POST]
+```
+
+The point is not chaos for its own sake — it is that chaos **composes with the
+persona**. Measured on the bundled demo, same seed, nothing else changed:
+
+| | passed | failed | discrepancies |
+|---|---|---|---|
+| chaos off | 2 | 1 | 1 |
+| chaos on | **0** | **3** | **3** |
+
+A 2.5-second delay on the upload API turned two passing runs into failures. The
+impatient persona clicked twice while the request hung, and the application
+accepted both. That is a duplicate-submit bug induced by *conditions* rather
+than planted in the code.
+
+Reproducibility shapes the design: every decision comes from a seeded stream
+keyed on the request's identity and ordinal, chaos gets its own RNG fork so
+enabling it cannot change the persona's rolls for the same seed, and every
+injected event is recorded so **strict replay forces the identical conditions
+with no randomness at all**. A chaos-caused failure replays as REPRODUCED.
+
+Matching is substring-or-glob and deliberately *not* regex: these rules live in
+hand-written YAML, and a pattern that accidentally behaved as a regex would
+inject latency somewhere you never intended — close to invisible when wrong.
+
 ## Using it on your app
 
 ```bash
@@ -487,6 +614,9 @@ final DOM.
 | `appbacktest replay <runId>` | strict replay — recorded trace, recorded perturbations, **no LLM ever** | 0 fixed · 1 reproduced · 2 diverged · 3 inconclusive |
 | `appbacktest promote <runId>` | copy run + evidence into `.backtests/regressions/` (commit that dir) | |
 | `appbacktest regression` | strict-replay every fixture; REPRODUCED **and** DIVERGED fail the gate | gate failures |
+| `appbacktest coverage` | what probes have explored, and which controls nobody ever tried | |
+| `appbacktest mutate [--limit N] [--run id]` | perturb a path a probe already walked and see whether the app holds | mutations that broke something |
+| `appbacktest report` | rebuild findings + replays from recorded runs (no app, no model) | |
 | `appbacktest list` | recorded runs + fixtures | |
 
 Every run leaves a self-contained evidence bundle in `.backtests/runs/<id>/`:
