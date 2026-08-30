@@ -195,6 +195,10 @@ describe("core/worldgen", () => {
       maxSteps: 12,
       doubleClickChance: 0.5,
       uploadSizeKB: 200,
+      // Both default to 1, so a persona nobody configured behaves exactly as
+      // it did before these traits existed.
+      readingTendency: 1,
+      errorRecovery: 1,
       traits: [],
     });
     expect(a0.personaKey).toBe("driver");

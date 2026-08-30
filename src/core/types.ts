@@ -65,6 +65,13 @@ export interface PersonaConfig {
   doubleClickChance?: number;
   /** Size of generated upload files in KB. */
   uploadSizeKB?: number;
+  /**
+   * 0-1, how much of the page is actually read. Default 1 (reads everything).
+   * Mechanically truncates the page text the model receives.
+   */
+  readingTendency?: number;
+  /** 0-1, tolerance for things going wrong before abandoning. Default 1. */
+  errorRecovery?: number;
   /** Free-text traits passed verbatim to the agent prompt (steers intent). */
   traits?: string[];
 }
@@ -229,6 +236,22 @@ export interface ResolvedPersona {
   maxSteps: number;
   doubleClickChance: number;
   uploadSizeKB: number;
+  /**
+   * 0-1. How much of the page this person actually reads.
+   *
+   * MECHANICAL, not a prompt hint: the page text is physically truncated
+   * before the model ever sees it. Telling a model to "skim" leaves it an
+   * expert that has read everything and is pretending otherwise, which is the
+   * exact failure that makes simulated personas worthless. Withholding the
+   * text is the only honest way to simulate someone who did not read it.
+   */
+  readingTendency: number;
+  /**
+   * 0-1. How readily this person recovers when things go wrong. Low values
+   * abandon the task after fewer consecutive failed actions.
+   */
+  errorRecovery: number;
+  /** Free-text traits passed to the prompt. These only steer intent. */
   traits: string[];
 }
 

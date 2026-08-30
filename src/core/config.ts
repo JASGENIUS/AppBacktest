@@ -57,6 +57,8 @@ const personaSchema = z
     patience: z.enum(["low", "normal", "high"]).optional(),
     doubleClickChance: z.number().min(0).max(1).optional(),
     uploadSizeKB: z.number().int().positive().max(25000).optional(),
+    readingTendency: z.number().min(0).max(1).optional(),
+    errorRecovery: z.number().min(0).max(1).optional(),
     traits: z.array(z.string()).optional(),
   })
   .strict();

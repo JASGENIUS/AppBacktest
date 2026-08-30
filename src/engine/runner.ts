@@ -479,6 +479,10 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunRecor
   const steps: StepRecord[] = [];
   const history: HistoryEntry[] = [];
   let ending: RunEnding = "max_steps";
+  // errorRecovery 1 → 6 failures tolerated; 0 → 2. Never below 2, because one
+  // stale_target on a re-rendering page is routine noise, not frustration.
+  const abandonAfter = 2 + Math.round((plan.persona.errorRecovery ?? 1) * 4);
+  let consecutiveFailures = 0;
   let belief: AgentBelief | null = null;
   let fatalError: string | undefined;
 
@@ -591,6 +595,20 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunRecor
       if (action.kind === "give_up") {
         ending = "gave_up";
         belief = { outcome: "failure", summary: action.reason };
+        break;
+      }
+
+      // Frustration, mechanically. A person with low errorRecovery walks away
+      // after a few things go wrong in a row; leaving that to the prompt lets a
+      // model keep patiently retrying forever, which no impatient user does —
+      // and then the run reads as "explored thoroughly" rather than "abandoned".
+      consecutiveFailures = outcome.ok ? 0 : consecutiveFailures + 1;
+      if (consecutiveFailures >= abandonAfter) {
+        ending = "gave_up";
+        belief = {
+          outcome: "failure",
+          summary: `gave up after ${consecutiveFailures} failed actions in a row`,
+        };
         break;
       }
     }

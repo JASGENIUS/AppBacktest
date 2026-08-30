@@ -87,6 +87,27 @@ export function buildSystemPrompt(ctx: DecideContext): string {
   );
 }
 
+/**
+ * Give the model only as much page text as this person would actually read.
+ *
+ * This is the difference between a simulated user and an expert pretending to
+ * be one. A prompt saying "you don't read carefully" is advice a model with the
+ * full text can simply ignore — and usually does, because it can see the
+ * answer. Removing the text removes the option.
+ *
+ * People skim from the top, so the kept portion is the beginning; and the
+ * elision is marked, because a probe should be able to tell that there was more
+ * on the page rather than concluding the page was empty.
+ */
+export function readAsMuchAs(digest: string, readingTendency: number): string {
+  if (readingTendency >= 1 || !digest) return digest;
+  const fraction = Math.max(0, Math.min(1, readingTendency));
+  // Even the most impatient person takes in the first line or so.
+  const keep = Math.max(80, Math.floor(digest.length * fraction));
+  if (keep >= digest.length) return digest;
+  return `${digest.slice(0, keep).trimEnd()}… (didn't read the rest)`;
+}
+
 export function buildUserMessage(ctx: DecideContext): string {
   const lines: string[] = [];
   for (const entry of ctx.history) lines.push(historyLine(entry));
@@ -97,7 +118,7 @@ export function buildUserMessage(ctx: DecideContext): string {
   if (ctx.perception.modalOpen !== undefined) {
     lines.push(`modal open: ${ctx.perception.modalOpen}`);
   }
-  lines.push(ctx.perception.textDigest);
+  lines.push(readAsMuchAs(ctx.perception.textDigest, ctx.persona.readingTendency ?? 1));
   lines.push("ELEMENTS:");
   for (const el of ctx.perception.elements) lines.push(elementLine(el));
   return lines.join("\n");

@@ -27,9 +27,15 @@ export function resolvePersona(p: PersonaConfig | undefined): ResolvedPersona {
     maxSteps: MAX_STEPS[patience],
     doubleClickChance: p?.doubleClickChance ?? 0,
     uploadSizeKB: p?.uploadSizeKB ?? 200,
+    // Default 1: reads everything, recovers from anything. A persona nobody
+    // configured should behave exactly as it did before these traits existed.
+    readingTendency: clamp01(p?.readingTendency ?? 1),
+    errorRecovery: clamp01(p?.errorRecovery ?? 1),
     traits: p?.traits ?? [],
   };
 }
+
+const clamp01 = (n: number): number => Math.max(0, Math.min(1, n));
 
 /** Look up a persona reference, with an actionable error when it is unknown. */
 function lookupPersona(
