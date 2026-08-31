@@ -106,6 +106,108 @@ describe("layout audit", () => {
     expect(kinds(issues)).not.toContain("offscreen_control");
   });
 
+  it("does not report a collapsed accordion as overlapping text", async () => {
+    // Found by running this against a real site (Wayfield's FAQ). The Tailwind
+    // grid-rows-[0fr] collapse leaves the answer at its full 42px height,
+    // landing exactly on top of the next question — so it measures like text
+    // on text and renders as nothing at all. Verified against the real DOM:
+    // p top 68 h 42, next button top 69 h 67, 97% overlap.
+    const issues = await audit(
+      `<body style="margin:0;font:16px system-ui">
+         <div style="border-top:1px solid #ddd">
+           <button style="display:block;width:100%;padding:24px 0;text-align:left">Can we brand our bills of lading?</button>
+           <div style="display:grid;grid-template-rows:0fr">
+             <div style="overflow:hidden"><p style="margin:0">Fully. Upload your logo, choose a layout and set it once.</p></div>
+           </div>
+         </div>
+         <div style="border-top:1px solid #ddd">
+           <button style="display:block;width:100%;padding:24px 0;text-align:left">How do drivers learn the app?</button>
+           <div style="display:grid;grid-template-rows:0fr">
+             <div style="overflow:hidden"><p style="margin:0">The capture flow is four screens and needs no training.</p></div>
+           </div>
+         </div>
+       </body>`,
+    );
+    expect(kinds(issues)).not.toContain("text_overlap");
+  });
+
+  it("still reports overlapping text inside a container that IS on screen", async () => {
+    // The ancestor-clipping fix must only suppress what is clipped AWAY. An
+    // overflow:hidden box the user can actually see is still fair game.
+    const issues = await audit(
+      `<body style="margin:0;font:16px system-ui">
+         <div style="overflow:hidden;height:80px;width:300px">
+           <p style="margin:0">Order total $148.20</p>
+           <p style="margin:-20px 0 0 0">Free shipping over $150</p>
+         </div>
+       </body>`,
+    );
+    expect(kinds(issues)).toContain("text_overlap");
+  });
+
+  it("does not report a sticky bar sitting over page content as an overlap", async () => {
+    // Found on Wayfield: a sticky header, a mobile drawer and a fixed footer
+    // action bar all cover the scrolling content beneath them. Covering the
+    // content is what they are for.
+    const issues = await audit(
+      `<body style="margin:0;font:16px system-ui">
+         <p style="margin:0;padding:20px">Every delivery signed, sealed and searchable.</p>
+         <div style="position:fixed;top:0;left:0;right:0;background:#eee;padding:20px">Sign and seal the POD</div>
+       </body>`,
+    );
+    expect(kinds(issues)).not.toContain("text_overlap");
+  });
+
+  it("still reports two texts colliding INSIDE the same sticky bar", async () => {
+    // The rule only forgives a layer over content, never a broken layer.
+    const issues = await audit(
+      `<body style="margin:0;font:16px system-ui">
+         <div style="position:fixed;top:0;left:0;width:390px;height:80px;background:#eee">
+           <span style="position:absolute;top:20px;left:10px;width:200px">Sign and seal the POD</span>
+           <span style="position:absolute;top:24px;left:14px;width:190px">Add the name receiving</span>
+         </div>
+       </body>`,
+    );
+    expect(kinds(issues)).toContain("text_overlap");
+  });
+
+  it("does not report a rotated stamp as overlapping text", async () => {
+    // Found on Wayfield's POD page: a tilted DELIVERED stamp with a date under
+    // it. Rotate a box and getBoundingClientRect returns the axis-aligned hull,
+    // which is bigger than the element and collides with its neighbour while
+    // the ink never touches.
+    const issues = await audit(
+      `<body style="margin:0;font:16px system-ui">
+         <div style="transform:rotate(-8deg);border:2px solid #2a7;width:200px;padding:8px;margin:60px">
+           <p style="margin:0">DELIVERED</p>
+           <p style="margin:0">Aug 29, 2026 · 16:34:22</p>
+         </div>
+       </body>`,
+    );
+    expect(kinds(issues)).not.toContain("text_overlap");
+  });
+
+  it("does not report a screen-reader skip link as clipped text", async () => {
+    // The visually-hidden idiom: a 1px box with everything clipped away.
+    // Flagging it would punish an accessibility good deed.
+    const issues = await audit(
+      `<body style="margin:0">
+         <a href="#main" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap">Skip to content</a>
+         <main id="main"><p>Real page content.</p></main>
+       </body>`,
+    );
+    expect(issues).toEqual([]);
+  });
+
+  it("still reports text genuinely clipped by a visible container", async () => {
+    // The fix must not blunt the actual detection: this box IS on screen and
+    // IS cutting its text off.
+    const issues = await audit(
+      `<body style="margin:0"><div style="width:60px;height:24px;overflow:hidden;white-space:nowrap">Estimated delivery Tuesday</div></body>`,
+    );
+    expect(kinds(issues)).toContain("text_clipped");
+  });
+
   it("never reports AppBacktest's own overlay", async () => {
     // Reporting our drawn cursor as a layout defect would be the harness
     // inventing a bug in somebody else's application.

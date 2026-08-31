@@ -35,12 +35,42 @@ export const LAYOUT_AUDIT_SOURCE = `(() => {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
 
+  const CLIPS = (o) => o === "hidden" || o === "clip" || o === "scroll" || o === "auto";
+
+  /**
+   * Visible to a PERSON, which is not the same as visible to getComputedStyle.
+   *
+   * Two patterns fooled the first version of this, both found by running it
+   * against a real site: a collapsed accordion leaves its answer at full
+   * height inside a zero-height overflow:hidden parent, and a screen-reader
+   * skip link is a 1px box with everything clipped away. Both measure
+   * perfectly fine on their own element and neither renders a single pixel.
+   */
   const visible = (el) => {
     if (OUR_UI(el)) return false;
     const s = getComputedStyle(el);
     if (s.display === "none" || s.visibility === "hidden" || Number(s.opacity) === 0) return false;
     const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0;
+    if (r.width <= 0 || r.height <= 0) return false;
+
+    // The visually-hidden idiom. Assistive tech reads it, nobody sees it, and
+    // reporting it as a layout defect punishes an accessibility good deed.
+    if (r.width <= 1 || r.height <= 1) return false;
+    if (s.clip === "rect(0px, 0px, 0px, 0px)") return false;
+    if (s.clipPath === "inset(50%)") return false;
+
+    // Clipped away by an ANCESTOR rather than by itself.
+    let p = el.parentElement, depth = 0;
+    while (p && p !== document.documentElement && depth++ < 40) {
+      const ps = getComputedStyle(p);
+      if (CLIPS(ps.overflowX) || CLIPS(ps.overflowY)) {
+        const pr = p.getBoundingClientRect();
+        if (Math.min(r.right, pr.right) - Math.max(r.left, pr.left) <= 0) return false;
+        if (Math.min(r.bottom, pr.bottom) - Math.max(r.top, pr.top) <= 0) return false;
+      }
+      p = p.parentElement;
+    }
+    return true;
   };
 
   const ownText = (el) => {
@@ -82,7 +112,34 @@ export const LAYOUT_AUDIT_SOURCE = `(() => {
       push("tiny_text", Math.round(size) + "px text is below what most people can read", text);
     }
 
-    if (text.length > 2) textEls.push({ el, rect, text });
+    // Is this text riding on a deliberate LAYER — a sticky header, a mobile
+    // drawer, a fixed action bar? Such a thing sitting over page content is
+    // the entire point of it, not a defect.
+    let layered = false;
+    // A rotated or skewed element is not described by its bounding box: the
+    // box is the axis-aligned hull, so a stamp tilted 8 degrees claims space
+    // it does not occupy and appears to collide with its neighbours. Geometry
+    // is the whole method here, so where the geometry stops being faithful
+    // the detector has to stop too.
+    let skewed = false;
+    for (let a = el, d = 0; a && d < 40; a = a.parentElement, d++) {
+      const as = getComputedStyle(a);
+      if (as.position === "fixed" || as.position === "sticky") layered = true;
+      const m = as.transform;
+      if (m && m !== "none") {
+        // DOMMatrix rather than a regex: this whole audit is a template
+        // literal, so a backslash class in here silently loses a level of
+        // escaping and the pattern quietly matches nothing.
+        try {
+          const dm = new DOMMatrix(m);
+          if (Math.abs(dm.b) > 0.001 || Math.abs(dm.c) > 0.001) skewed = true;
+        } catch (e) { /* unparseable transform: treat as upright */ }
+      }
+      if (layered && skewed) break;
+    }
+    if (skewed) continue;
+
+    if (text.length > 2) textEls.push({ el, rect, text, layered });
   }
 
   // --- 4. Interactive controls outside the viewport ----------------------
@@ -107,6 +164,10 @@ export const LAYOUT_AUDIT_SOURCE = `(() => {
     for (let j = i + 1; j < textEls.length; j++) {
       const a = textEls[i], b = textEls[j];
       if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      // One floating layer over ordinary content is intentional. Two texts
+      // inside the SAME layer colliding is still a real defect, so this only
+      // skips the mixed case.
+      if (a.layered !== b.layered) continue;
 
       const x = Math.max(0, Math.min(a.rect.right, b.rect.right) - Math.max(a.rect.left, b.rect.left));
       const y = Math.max(0, Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top));
