@@ -861,20 +861,26 @@ Two layers of determinism, honestly separated:
 - Chromium only.
 - Perception blind spots: closed shadow DOM, canvas UIs, virtualized lists,
   drag-and-drop.
-- Network fault injection (latency/drops/offline) was deliberately cut from
-  v0.1 — the naive version reproduced by luck, not by seed; it returns
-  identity-keyed (per-request-pattern) on the roadmap.
 - `http` checks trust the app's own API as oracle.
+- Visual findings are geometric, not aesthetic: they catch text on top of text,
+  never "this looks cheap".
+- Population numbers describe simulated users. They are not a prediction about
+  real ones, and the report says so every time it prints them.
 - Races: strict replay reproduces the exact recorded *stimulus* (same-task
   double dispatch); a genuinely nondeterministic app can still behave
   differently — replay grades honestly rather than pretending.
 
 ## Roadmap
 
-Multi-actor concurrency · identity-keyed fault injection · invariants
-(property-based checks over app state) · DB evaluators · `compare build-A
-build-B` · HTML report · more providers (OpenAI, local models) · mobile/API
-adapters · LLM-assisted UX judgment (as advisory, never as verdict).
+Shipped since v0.1 was first written: multi-actor concurrency, identity-keyed
+fault injection (chaos), coverage-guided exploration, behavioural mutation,
+depth modes, `compare`, population reporting, visual defect detection, project
+autodetect, and the HTML report.
+
+Still open: invariants (property-based checks over app state) · DB evaluators
+as an independent oracle · persistent users across runs · more providers
+(OpenAI, local models) · mobile and API adapters · LLM-assisted UX judgment
+(advisory only, never the verdict).
 
 `DESIGN.md` records the full architecture, the adversarial design review it
 went through, and why each of these is sequenced where it is.
