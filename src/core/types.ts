@@ -14,10 +14,14 @@
  */
 
 import type { StateSignature } from "./state";
+import type { PopulationSummary } from "../reporting/population";
+import type { LayoutIssue } from "../browser/layout";
 import type { ChaosConfig, ChaosEvent } from "../chaos";
 import type { CoverageSummary } from "../graph";
 import type { SaturationVerdict } from "../graph/coverage";
 export type { StateSignature } from "./state";
+export type { PopulationSummary, CohortStats } from "../reporting/population";
+export type { LayoutIssue } from "../browser/layout";
 export type { ChaosConfig, ChaosEvent, ChaosRule } from "../chaos";
 export type { CoverageSummary } from "../graph";
 export type { SaturationVerdict } from "../graph/coverage";
@@ -332,6 +336,11 @@ export interface Perception {
   elements: PerceivedElement[];
   /** Set when a modal dialog is open (its accessible name). */
   modalOpen?: string;
+  /**
+   * Layout defects measured from DOM geometry on the main frame — overlapping
+   * text, clipped text, sideways page overflow. Absent when the page is clean.
+   */
+  layout?: LayoutIssue[];
 }
 
 /**
@@ -463,6 +472,8 @@ export interface StepRecord {
     elementCount: number;
     /** Accessible name of an open modal, when one was showing. */
     modalOpen?: string;
+    /** Layout defects measured on this screen — the evidence behind visual_bug. */
+    layout?: LayoutIssue[];
   };
   action: AgentAction;
   /** Captured AT DISPATCH TIME for element-targeted actions. */
@@ -951,6 +962,8 @@ export interface BacktestReport {
     /** What the session cost in tokens. Absent when no provider bills. */
     usage?: ProviderUsage;
   };
+  /** Who completed and who did not, by cohort (spec 18). Synthetic by nature. */
+  population?: PopulationSummary;
   /** Categorised interpretation of the evidence — problems first. */
   findings: Finding[];
   findingCounts: Record<FindingCategory, number>;

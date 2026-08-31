@@ -18,3 +18,7 @@ examples/**/node_modules/
 **/.backtests/**/run.webm
 **/.backtests/**/run.mp4
 **/.backtests/**/video/
+
+# compare artifacts
+**/.backtests/compare/
+.appbacktest-compare-*.yaml

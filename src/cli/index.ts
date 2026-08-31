@@ -24,6 +24,7 @@ import { readRunRecord } from "../engine/recorder";
 import { printReplayResult } from "../reporting/terminal";
 import { printCoverage } from "./coverage";
 import { runMutations } from "./mutate";
+import { runCompare } from "./compare";
 import { initProject } from "./init";
 import { MODES, isTestMode, type TestMode } from "../core/modes";
 
@@ -205,6 +206,33 @@ program
     } catch (err) {
       console.error(pc.red((err as Error).message));
       process.exit(1);
+    }
+  });
+
+program
+  .command("compare")
+  .description("run the same seeded population against two builds and report the difference")
+  .option("--config <path>", "config file", "appbacktest.yaml")
+  .option("--a <url>", "build A base URL (default: app.url from the config)")
+  .requiredOption("--b <url>", "build B base URL")
+  .option("--seed <seed>", "shared seed — both sides get the identical population")
+  .option("--mode <mode>", `depth preset: ${MODES.join(" | ")}`)
+  .action(async (opts: { config: string; a?: string; b: string; seed?: string; mode?: string }) => {
+    try {
+      if (opts.mode && !isTestMode(opts.mode)) {
+        throw new Error(`unknown mode "${opts.mode}" — one of: ${MODES.join(", ")}`);
+      }
+      const worse = await runCompare({
+        configPath: opts.config,
+        urlB: opts.b,
+        ...(opts.a ? { urlA: opts.a } : {}),
+        ...(opts.seed ? { seed: opts.seed } : {}),
+        ...(opts.mode ? { mode: opts.mode as TestMode } : {}),
+      });
+      // Non-zero when B regressed, so this can gate a deploy.
+      process.exit(Math.min(worse, 100));
+    } catch (err) {
+      die(err);
     }
   });
 

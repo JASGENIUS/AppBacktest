@@ -12,6 +12,7 @@ import type {
 import { countByCategory } from "../findings";
 import { buildStateGraph, summarizeCoverage } from "../graph";
 import { detectSaturation, discoveryCurve } from "../graph/coverage";
+import { buildPopulation } from "./population";
 
 export function buildReport(args: {
   records: RunRecord[];
@@ -80,6 +81,7 @@ export function buildReport(args: {
     totals.saturation = detectSaturation(discoveryCurve(records));
   }
 
+  const population = buildPopulation(records);
   const findings = args.findings ?? [];
 
   return {
@@ -93,6 +95,9 @@ export function buildReport(args: {
     finishedAt: args.finishedAt,
     runs: records.map(summarizeRun),
     totals,
+    // Omitted entirely when there are no runs, so a consumer never has to
+    // distinguish "no population" from "a population of zero".
+    ...(population.totalRuns > 0 ? { population } : {}),
     findings,
     findingCounts: countByCategory(findings),
   };

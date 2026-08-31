@@ -38,6 +38,8 @@ import {
   WATCH_OVERLAY_SOURCE,
   WATCH_UPDATE_SOURCE,
 } from "./perception";
+import { LAYOUT_AUDIT_SOURCE } from "./layout";
+import type { LayoutIssue } from "./layout";
 import { generateUploadPng } from "./uploads";
 import { Redactor } from "../core/redaction";
 import { Rng } from "../core/rng";
@@ -421,11 +423,22 @@ class PlaywrightDriver implements BrowserDriver {
       }
     }
 
+    // Layout audit on the main frame only. Cross-frame geometry is not
+    // comparable — an iframe's coordinates are its own — so measuring across
+    // them would invent overlaps that no person could see.
+    let layout: LayoutIssue[] = [];
+    try {
+      layout = (await page.evaluate(LAYOUT_AUDIT_SOURCE)) as LayoutIssue[];
+    } catch {
+      // A page mid-navigation cannot be measured; never fail a run over it.
+    }
+
     return {
       url: main?.url ?? page.url(),
       title: main?.title ?? "",
       textDigest: main?.textDigest ?? "",
       ...(main?.modalOpen ? { modalOpen: main.modalOpen } : {}),
+      ...(layout.length > 0 ? { layout } : {}),
       elements,
     };
   }

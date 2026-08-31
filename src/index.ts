@@ -23,6 +23,7 @@ import { buildFindings, sortFindings } from "./findings";
 import { correlateSource } from "./findings/source";
 import { buildUxFindings } from "./ux";
 import { buildPerformanceFindings } from "./findings/performance";
+import { buildVisualFindings } from "./findings/visual";
 import { preflight } from "./cli/preflight";
 import { applyMode, type TestMode } from "./core/modes";
 import type {
@@ -149,7 +150,8 @@ export async function runBacktest(args: RunBacktestArgs): Promise<BacktestReport
   const bugs = buildFindings({ records, replay: config.replay, runDirOf });
   const ux = buildUxFindings({ records, ux: config.ux, replay: config.replay, runDirOf });
   const perf = buildPerformanceFindings({ records, replay: config.replay, runDirOf });
-  const findings = correlateSource(sortFindings([...bugs, ...ux, ...perf]), resolveSourceConfig(config, configDir));
+  const visual = buildVisualFindings({ records, runDirOf });
+  const findings = correlateSource(sortFindings([...bugs, ...ux, ...perf, ...visual]), resolveSourceConfig(config, configDir));
 
   // A replay viewer per run, written beside that run's screenshots.
   for (const record of records) {
@@ -209,7 +211,8 @@ export function rebuildReport(configPath: string): string {
   const bugs = buildFindings({ records, replay: config.replay, runDirOf });
   const ux = buildUxFindings({ records, ux: config.ux, replay: config.replay, runDirOf });
   const perf = buildPerformanceFindings({ records, replay: config.replay, runDirOf });
-  const findings = correlateSource(sortFindings([...bugs, ...ux, ...perf]), resolveSourceConfig(config, configDir));
+  const visual = buildVisualFindings({ records, runDirOf });
+  const findings = correlateSource(sortFindings([...bugs, ...ux, ...perf, ...visual]), resolveSourceConfig(config, configDir));
 
   for (const record of records) {
     try {

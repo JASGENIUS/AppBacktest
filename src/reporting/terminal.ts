@@ -6,6 +6,7 @@
  */
 
 import pc from "picocolors";
+import { renderPopulation } from "./population";
 import type {
   AgentAction,
   BacktestReport,
@@ -179,7 +180,13 @@ export function printReport(report: BacktestReport, outDirAbs: string): void {
       ),
     );
   }
-  console.log(pc.dim(`  report: ${outDirAbs.replace(/\\/g, "/")}/reports/latest.json`));
+  // Cohorts, when there is more than one to compare. The gap between the best
+  // and worst cohort is usually the real finding, and an average hides it.
+  if (report.population) {
+    const block = renderPopulation(report.population);
+    if (block) console.log(`\n${pc.bold("  Who completed the task")}\n${pc.dim(block)}`);
+  }
+  console.log(pc.dim(`\n  report: ${outDirAbs.replace(/\\/g, "/")}/reports/latest.json`));
   console.log(pc.dim("  regressions are the gate: npx appbacktest regression"));
   console.log(pc.bold("─".repeat(60)));
 }

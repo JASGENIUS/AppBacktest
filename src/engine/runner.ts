@@ -266,6 +266,7 @@ async function executeConcurrentRun(
           title: perception.title,
           elementCount: perception.elements.length,
           ...(perception.modalOpen ? { modalOpen: perception.modalOpen } : {}),
+          ...(perception.layout?.length ? { layout: perception.layout } : {}),
         },
         action: recordedAction,
         ...(outcome.resolvedTarget ?? preTarget ? { target: outcome.resolvedTarget ?? preTarget } : {}),
@@ -580,6 +581,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunRecor
           title: perception.title,
           elementCount: perception.elements.length,
           ...(perception.modalOpen ? { modalOpen: perception.modalOpen } : {}),
+          ...(perception.layout?.length ? { layout: perception.layout } : {}),
         },
         action: recordedAction,
         ...(outcome.resolvedTarget ?? preTarget
