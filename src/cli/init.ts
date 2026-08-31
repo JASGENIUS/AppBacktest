@@ -7,6 +7,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import pc from "picocolors";
+import { detectProject, suggestScenarios, type DetectedProject } from "./detect";
 
 const CONFIG_TEMPLATE = `# AppBacktest configuration — https://github.com/JASGENIUS/AppBacktest
 # Probes (AI-simulated users) pursue goals through your real UI; deterministic checks
@@ -70,12 +71,95 @@ const GITIGNORE_STANZA = `
 .backtests/reports/
 `;
 
+/**
+ * Build the starter config from what the project actually says.
+ *
+ * Every inferred value is written with the note that produced it, so a wrong
+ * guess is visible in the file rather than discovered three runs later. Nothing
+ * is applied silently — this is a file the person is expected to edit.
+ */
+function buildConfig(project: DetectedProject): string {
+  if (!project.framework && !project.command) return CONFIG_TEMPLATE;
+
+  const scenarios = suggestScenarios(project);
+  const notes = project.notes.map((n) => `#   - ${n}`).join("\n");
+  const url = `http://localhost:${project.port ?? 3000}`;
+
+  const scenarioBlock =
+    scenarios.length > 0
+      ? scenarios
+          .map(
+            (s) => `  ${s.key}:
+    persona: casual_user
+    goal: >
+      ${s.goal}
+    checks:
+      # Replace with a check against your app's own state — the UI is exactly
+      # what might be lying. e.g:
+      # - { type: http, url: /api/me, path: email, equals: "new@example.com" }
+      - { type: no_text, contains: "error" }`,
+          )
+          .join("\n")
+      : `  example_flow:
+    persona: casual_user
+    goal: >
+      Describe a task in plain English, the way you would brief a new hire.
+    checks:
+      - { type: no_text, contains: "error" }`;
+
+  return `# AppBacktest configuration — https://github.com/JASGENIUS/AppBacktest
+# Probes (AI-simulated users) pursue goals through your real UI; deterministic
+# checks verify what actually happened; failures become replayable regressions.
+#
+# This file was generated from your project. What was inferred:
+${notes}
+#
+# Check the url and command below before the first run — a wrong port fails
+# fast and obviously, but a wrong command can start the wrong process.
+
+app:
+  name: ${project.framework ?? "My App"} app
+  url: ${url}
+${project.command ? `  command: ${project.command}\n` : ""}  # STRONGLY recommended for stateful apps — part of the determinism contract:
+  # resetHook: { method: POST, url: /api/test/reset }
+
+provider:
+  type: anthropic          # needs ANTHROPIC_API_KEY in .env
+  model: claude-opus-5
+  effort: low
+  # Zero-key deterministic alternative:
+  # type: fixture
+  # path: ./fixtures/my-scenario.json
+
+personas:
+  casual_user:
+    device: desktop
+    patience: normal
+    doubleClickChance: 0.2
+    readingTendency: 0.6   # skims — the page text is truncated before the model sees it
+    traits: ["not very technical", "in a hurry"]
+
+scenarios:
+${scenarioBlock}
+
+runs: 3
+browser: { headless: true, actionTimeoutMs: 8000 }
+
+# Evidence (records, screenshots, replays) is written under outDir, which is
+# resolved relative to THIS file.
+# outDir: /absolute/path/to/keep/evidence
+`;
+}
+
 export function initProject(cwd: string): void {
   const configPath = join(cwd, "appbacktest.yaml");
   if (existsSync(configPath)) {
     throw new Error("appbacktest.yaml already exists — refusing to overwrite it");
   }
-  writeFileSync(configPath, CONFIG_TEMPLATE);
+  // Read the project rather than asking about it: the framework, the dev
+  // script, the port and the routes are all already in the repository.
+  const project = detectProject(cwd);
+  writeFileSync(configPath, buildConfig(project));
 
   mkdirSync(join(cwd, ".backtests", "runs"), { recursive: true });
   mkdirSync(join(cwd, ".backtests", "regressions"), { recursive: true });
@@ -93,7 +177,12 @@ export function initProject(cwd: string): void {
     writeFileSync(envExample, "# Only needed for provider.type: anthropic\nANTHROPIC_API_KEY=\n");
   }
 
-  console.log(pc.green("✓ appbacktest.yaml created"));
+  if (project.framework) {
+    console.log(pc.green(`✓ appbacktest.yaml created — ${project.framework} detected`));
+    for (const note of project.notes) console.log(pc.dim(`    ${note}`));
+  } else {
+    console.log(pc.green("✓ appbacktest.yaml created"));
+  }
   console.log(pc.green("✓ .backtests/ tree created (runs/ + reports/ gitignored, regressions/ committed)"));
   console.log(pc.green("✓ .env.example created"));
   console.log(`\nNext steps:

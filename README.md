@@ -455,6 +455,49 @@ our own work. And **a single slow response is never a finding**: one cold start
 is an anecdote, so it takes repetition, and the number quoted is the median so a
 lone outlier cannot manufacture a problem.
 
+## Layout defects nobody screenshotted
+
+Every action a probe takes is already photographed. The screenshots were
+evidence for humans; now the page is also **measured** at the same moment.
+
+```
+MEDIUM  Text overlaps other text on /checkout
+  confidence 85% · 2 / 2 runs
+  Observed: On /checkout: "Order total $148.20" overlaps "Free shipping over $150".
+    Seen 4 time(s) across 2 run(s).
+  Expected: Text should not be drawn on top of other text at any viewport size.
+```
+
+Five detections: text over text, text clipped by its container, the page
+scrolling sideways, an interactive control outside the viewport, and text too
+small to read.
+
+They come from **DOM geometry, deliberately not from pixels**. Overlapping text
+is a fact about two rectangles. Asking a vision model whether a screenshot
+"looks wrong" produces a confident opinion that cannot be reproduced, and the
+whole premise here is that the verdict comes from deterministic code — the
+screenshot beside a finding is corroboration, not the evidence.
+
+Every rule is tuned to **under-report**. A false visual finding costs a
+developer a trip to a screenshot to discover nothing is wrong, and a few of
+those and nobody opens the section again. Overlap in particular requires both
+elements to carry their own text, neither to contain the other, and the
+intersection to dominate the smaller box — anything looser flags every badge and
+tooltip ever built. And a defect must be seen **twice**: one sighting can be a
+measurement taken mid-animation, before the layout settles.
+
+The bundled `examples/layout-app` demo is the case scripted tests cannot reach:
+
+```bash
+npm run demo:visual              # broken build
+FIXED=1 npm run demo:visual      # same markup, repaired stylesheet
+```
+
+Both runs **pass every functional check** — the name really saves, the
+confirmation is true. The broken build reports five visual defects; the fixed
+build reports none. Nothing else about the app changes between them, which is
+what makes the findings believable.
+
 ## Depth: one flag instead of a config session
 
 Nobody wants to choose a run count and a chaos rule set before finding out
@@ -610,6 +653,68 @@ Matching is substring-or-glob and deliberately *not* regex: these rules live in
 hand-written YAML, and a pattern that accidentally behaved as a regex would
 inject latency somewhere you never intended — close to invisible when wrong.
 
+## Two builds, one population
+
+```bash
+npx appbacktest compare --a http://localhost:4173 --b http://localhost:4174
+```
+
+Same scenarios, same personas, **same seed** against both builds. The shared
+seed is the entire point: without it you are comparing two different
+populations doing two different things, and any difference might be either.
+Each side gets its own artifact directory, because sharing one would let A's
+runs contaminate B's coverage and findings.
+
+```
+                  BUILD A     BUILD B
+goal completion   67%         100%     up
+failed runs       1           0        up
+discrepancies     1           0        up
+defects found     1           0        up
+usability issues  0           0         =
+actions per run   6.0         6.0       =
+states reached    2           2         =
+
+  Build B is better on 4 of 8 measures, worse on none.
+```
+
+That is the demo's planted bug against the same demo with `FIXED=1`. Exits
+non-zero when B regresses, so it can gate a deploy — confirmed by swapping the
+two sides.
+
+## Who failed, not how many
+
+```
+  by persona
+                        runs  completed  abandoned
+    hurried_operator    3     33%        2
+    careful_reader      3     100%       0
+
+  by behaviour — the same 6 runs, grouped differently
+                        runs  completed  abandoned
+    skims the page      3     33%        2
+    impatient           3     33%        2
+    reads carefully     3     100%       0
+
+  "hurried_operator" completed 33% against "careful_reader" at 100% — the average hides that gap.
+
+  Simulated users, not a prediction about real ones.
+```
+
+The value is entirely in the split. An app that every careful reader finishes
+and half the skimmers abandon does not have a 67% success rate — it has a
+reading problem, and the average is exactly what hides it.
+
+The two groupings are printed apart because they are the **same runs counted
+twice**; in one list, six runs look like fifteen. Nothing prints when there is
+only one cohort, and a trait band containing everybody is dropped — *"on
+desktop: 50%"* when everyone is on desktop repeats the overall number while
+looking like a finding about desktop users.
+
+The last line is not decoration. These are simulated users, and quoting a
+synthetic completion rate as a real one is the most damaging thing this report
+could teach anyone to do.
+
 ## Using it on your app
 
 ```bash
@@ -617,6 +722,24 @@ cd your-app
 npx appbacktest init      # writes appbacktest.yaml + .backtests/ + gitignore split
 npx appbacktest run       # exit code = number of failed runs
 ```
+
+`init` reads the project instead of asking about it — the framework, the dev
+script, the port and the routes are all already in the repository:
+
+```
+✓ appbacktest.yaml created — Next.js detected
+    Next.js detected from package.json
+    "dev" looks like the dev server script
+    port 4200 read from the script itself
+    6 route(s) found under app/
+```
+
+A port written into your own dev script beats the framework default, because
+somebody who typed `--port` meant it. Every inferred value is written into the
+file **next to the note that produced it**, so a wrong guess is visible while
+you are editing rather than discovered three runs later, and the starter goals
+are phrased as intent rather than as clicks — a scripted click reduces a probe
+to a macro and skips the getting-lost that finds bugs.
 
 ```yaml
 # appbacktest.yaml
@@ -675,6 +798,7 @@ final DOM.
 | `appbacktest regression` | strict-replay every fixture; REPRODUCED **and** DIVERGED fail the gate | gate failures |
 | `appbacktest coverage` | what probes have explored, and which controls nobody ever tried | |
 | `appbacktest mutate [--limit N] [--run id]` | perturb a path a probe already walked and see whether the app holds | mutations that broke something |
+| `appbacktest compare --a URL --b URL` | run the same seeded population against two builds | 1 when B regressed |
 | `appbacktest report` | rebuild findings + replays from recorded runs (no app, no model) | |
 | `appbacktest list` | recorded runs + fixtures | |
 

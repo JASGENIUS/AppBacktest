@@ -1,0 +1,9 @@
+{
+  "description": "A correct, boring path through the settings page: clear the name, type a new one, save. Every functional check passes on both builds — the only thing that changes between them is the stylesheet, and therefore the visual findings.",
+  "decisions": [
+    { "kind": "type", "ref": { "role": "textbox", "nameContains": "Display name" }, "text": "Alex Chen" },
+    { "kind": "click", "ref": { "role": "button", "nameContains": "Save changes" } },
+    { "kind": "wait", "ms": 400 },
+    { "kind": "done", "outcome": "success", "summary": "Changed the display name to Alex Chen and saw it save." }
+  ]
+}

@@ -125,6 +125,32 @@ describe("renderPopulation", () => {
     expect(out).toMatch(/the average hides that gap/);
   });
 
+  it("keeps the two groupings apart, because they are the same runs counted twice", () => {
+    // Printed as one list, 6 runs split two ways looks like 12 runs.
+    const out = renderPopulation(
+      buildPopulation([
+        run("careful", { readingTendency: 1 }, "done"),
+        run("hurried", { readingTendency: 0.2 }, "gave_up"),
+      ]),
+    );
+    expect(out).toMatch(/by persona/);
+    expect(out).toMatch(/by behaviour — the same 2 runs, grouped differently/);
+  });
+
+  it("never states a gap between a persona and a trait band", () => {
+    // A trait band overlaps the personas inside it; comparing across the two
+    // groupings reports a gap between a group and part of itself.
+    const out = renderPopulation(
+      buildPopulation([
+        run("everyone", { readingTendency: 1, patience: "high" }, "done"),
+        run("everyone", { readingTendency: 0.1, patience: "low" }, "gave_up"),
+      ]),
+    );
+    // One persona here, so any gap sentence must be drawn from the trait bands.
+    expect(out).not.toMatch(/"everyone" completed/);
+    expect(out).toMatch(/"(skims the page|impatient)" completed/);
+  });
+
   it("always labels the numbers as synthetic", () => {
     // Quoting a simulated rate as a real one is the most damaging thing this
     // report could teach someone to do.

@@ -1,0 +1,35 @@
+# Trailhead — the demo where the flow works and the page is still broken.
+#
+# Every functional check below passes on both builds. FIXED=1 swaps only the
+# stylesheet, so the difference between the two runs is entirely visual — which
+# is the point: no assertion anybody writes by hand covers "the plan name is
+# printed on top of the renewal date".
+
+app:
+  name: Trailhead Settings
+  url: http://localhost:4175
+  command: node server.js
+  resetHook: { method: POST, url: /api/reset }
+
+provider:
+  type: fixture
+  path: ./fixtures/settings.json
+
+personas:
+  member:
+    device: desktop
+    patience: normal
+    traits: ["changing a setting between meetings"]
+
+scenarios:
+  rename:
+    persona: member
+    goal: >
+      Change your display name to "Alex Chen" and make sure it saved.
+    checks:
+      # The flow genuinely works — these pass on the broken build too.
+      - { type: text, contains: "Saved" }
+      - { type: http, url: /api/profile, path: displayName, equals: "Alex Chen" }
+
+runs: 1
+browser: { headless: true, actionTimeoutMs: 8000 }

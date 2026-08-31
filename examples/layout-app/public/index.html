@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Trailhead — Account settings</title>
+  <link rel="stylesheet" href="/layout.css">
+</head>
+<body>
+  <header class="bar">
+    <h1>Account settings</h1>
+    <button id="export" class="export">Export data</button>
+  </header>
+
+  <main>
+    <section class="plan">
+      <div class="plan-name">Team plan — 12 seats</div>
+      <div class="plan-note">Renews 14 March, billed annually</div>
+    </section>
+
+    <label for="name">Display name</label>
+    <input id="name" name="displayName" type="text">
+
+    <div class="hint">Shown on invoices, comments and your public profile page</div>
+
+    <button id="save">Save changes</button>
+    <p id="status" role="status" aria-live="polite"></p>
+
+    <section class="usage">
+      <table>
+        <thead><tr><th>Month</th><th>Runs</th><th>Seats</th><th>Storage</th><th>Egress</th><th>Support tier</th></tr></thead>
+        <tbody><tr><td>March</td><td>1,204</td><td>12</td><td>84 GB</td><td>12 GB</td><td>Business hours</td></tr></tbody>
+      </table>
+    </section>
+
+    <p class="legal">Charges are non-refundable once a billing period has started.</p>
+  </main>
+
+  <script>
+    const nameInput = document.getElementById("name");
+    const status = document.getElementById("status");
+
+    fetch("/api/profile").then((r) => r.json()).then((p) => { nameInput.value = p.displayName; });
+
+    document.getElementById("save").addEventListener("click", async () => {
+      const res = await fetch("/api/profile", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ displayName: nameInput.value }),
+      });
+      status.textContent = res.ok ? "Saved" : "Could not save";
+    });
+  </script>
+</body>
+</html>

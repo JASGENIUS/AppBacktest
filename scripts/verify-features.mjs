@@ -10,8 +10,9 @@
  *   node scripts/verify-features.mjs
  */
 
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -22,6 +23,8 @@ const POD = "examples/pod-app/appbacktest.yaml";
 const COVE = "examples/expense-app/appbacktest.fixture.yaml";
 const POD_OUT = join(ROOT, "examples/pod-app/.backtests");
 const COVE_OUT = join(ROOT, "examples/expense-app/.backtests");
+const LAYOUT = "examples/layout-app/appbacktest.yaml";
+const LAYOUT_OUT = join(ROOT, "examples/layout-app/.backtests");
 
 const results = [];
 let currentGroup = "";
@@ -508,6 +511,151 @@ check("source correlation attaches code locations without touching code", () => 
     rmSync(path, { force: true });
   }
 });
+
+// ---------------------------------------------------------------------------
+group("Project detection");
+
+check("init reads the project instead of asking about it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "abt-detect-"));
+  try {
+    mkdirSync(join(dir, "app", "pricing"), { recursive: true });
+    writeFileSync(join(dir, "app", "pricing", "page.tsx"), "");
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ dependencies: { next: "15.0.0" }, scripts: { dev: "next dev --port 4200" } }),
+    );
+    const out = execFileSync(process.execPath, [CLI, "init"], { cwd: dir, encoding: "utf8" });
+    const yaml = readFileSync(join(dir, "appbacktest.yaml"), "utf8");
+    assert(out.includes("Next.js detected"), "framework not detected");
+    // A port written into the dev script must beat the framework default,
+    // or the generated config points at nothing.
+    assert(yaml.includes("http://localhost:4200"), "port from --port not used");
+    assert(yaml.includes("command: npm run dev"), "dev command not detected");
+    assert(yaml.includes("port 4200 read from the script"), "inference not labelled in the file");
+    assert(yaml.includes("find_pricing"), "route did not produce a starter scenario");
+    return "framework + port + command + route-derived scenario";
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+check("a project it cannot read produces a template, not a guess", () => {
+  const dir = mkdtempSync(join(tmpdir(), "abt-detect-"));
+  try {
+    execFileSync(process.execPath, [CLI, "init"], { cwd: dir, encoding: "utf8" });
+    const yaml = readFileSync(join(dir, "appbacktest.yaml"), "utf8");
+    assert(yaml.includes("http://localhost:3000"), "no default url");
+    assert(!yaml.includes("was generated from your project"), "claimed detection that did not happen");
+    return "falls back to the template";
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+group("Visual defects");
+
+check("a run that passes every functional check still reports layout defects", () => {
+  cliOk(["run", "--config", LAYOUT], 0);
+  const rep = latestReport(LAYOUT_OUT);
+  const visual = rep.findings.filter((f) => f.category === "visual_bug");
+  const kinds = new Set(visual.map((f) => f.id.replace(/^visual-/, "").replace(/-[0-9a-f]+$/, "")));
+  assert(rep.totals.failed === 0, "the flow itself should pass on the broken build");
+  assert(kinds.size === 5, `expected all 5 detections, got ${[...kinds].join(", ")}`);
+  const offscreen = visual.find((f) => f.id.includes("offscreen_control"));
+  assert(offscreen?.severity === "high", "an unreachable control is a functional loss");
+  return `${visual.length} visual finding(s) on a PASSING run`;
+});
+
+check("fixing only the stylesheet clears every visual finding", () => {
+  // The strongest evidence these are real: same markup, same behaviour, same
+  // green checks — and the findings disappear.
+  cliOk(["run", "--config", LAYOUT], 0, { FIXED: "1" });
+  const rep = latestReport(LAYOUT_OUT);
+  const visual = rep.findings.filter((f) => f.category === "visual_bug");
+  assert(rep.totals.passed === rep.totals.total, "the fixed build must still pass");
+  assert(visual.length === 0, `${visual.length} visual finding(s) survived the fix`);
+  return "5 → 0 with the functional checks unchanged";
+});
+
+// ---------------------------------------------------------------------------
+group("Comparing two builds");
+
+const builds = [];
+function serveLayout(port, env) {
+  const proc = spawn(process.execPath, ["server.js"], {
+    cwd: join(ROOT, "examples/layout-app"),
+    env: { ...process.env, PORT: String(port), ...env },
+    stdio: "ignore",
+    // POSIX: own process group, so the whole tree dies with it. On Windows a
+    // detached child opens a console window, so it is killed by handle.
+    detached: process.platform !== "win32",
+  });
+  builds.push(proc);
+  return proc;
+}
+
+async function waitForPort(port) {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const res = await fetch(`http://localhost:${port}/`);
+      if (res.ok) return true;
+    } catch {
+      /* not up yet */
+    }
+    await sleep(250);
+  }
+  throw new Error(`nothing listening on ${port}`);
+}
+
+async function stopBuilds() {
+  for (const proc of builds) {
+    if (proc.exitCode !== null || proc.killed) continue;
+    const ended = new Promise((r) => proc.once("exit", r));
+    // Kill the GROUP on POSIX: killing the pid alone orphans the real server,
+    // which a later run then adopts and tests instead of the fresh one.
+    try {
+      if (process.platform !== "win32" && proc.pid) process.kill(-proc.pid, "SIGTERM");
+      else proc.kill();
+    } catch {
+      /* already gone */
+    }
+    await Promise.race([ended, sleep(3000)]);
+  }
+}
+
+serveLayout(4185, {});
+serveLayout(4186, { FIXED: "1" });
+await waitForPort(4185);
+await waitForPort(4186);
+
+try {
+  check("compare runs the identical seeded population against both builds", () => {
+    const r = cli(["compare", "--config", LAYOUT, "--a", "http://localhost:4185", "--b", "http://localhost:4186", "--seed", "900001"]);
+    assert(r.code === 0, `compare exited ${r.code} comparing broken → fixed
+${r.out.slice(-400)}`);
+    assert(/identical population on both sides/.test(r.out), "seed sharing not stated");
+    assert(/visual defects\s+5\s+0/.test(r.out), `visual defects not counted
+${r.out}`);
+    return "5 → 0 visual defects, same seed both sides";
+  });
+
+  check("compare exits non-zero when the second build is the worse one", () => {
+    // Swapping the sides must flip the verdict, or the gate is decorative.
+    const r = cli(["compare", "--config", LAYOUT, "--a", "http://localhost:4186", "--b", "http://localhost:4185", "--seed", "900001"]);
+    assert(r.code > 0, "regression did not fail the gate");
+    assert(/Build B is worse/.test(r.out), "regression not stated in words");
+    return `exit ${r.code} · gates a deploy`;
+  });
+
+  check("compare always labels the numbers as simulated", () => {
+    const r = cli(["compare", "--config", LAYOUT, "--a", "http://localhost:4185", "--b", "http://localhost:4186", "--seed", "900001"]);
+    assert(/simulated users/i.test(r.out), "synthetic numbers presented without the label");
+    return "disclaimer printed every time";
+  });
+} finally {
+  await stopBuilds();
+}
 
 // ---------------------------------------------------------------------------
 // Summary

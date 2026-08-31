@@ -1,0 +1,30 @@
+/* The shipped build. Every rule below is a mistake somebody has really made. */
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1a1d21; }
+main { padding: 24px; }
+.bar { padding: 16px 24px; border-bottom: 1px solid #e3e6ea; position: relative; }
+.bar h1 { font-size: 20px; margin: 0; }
+
+/* 1. Absolute positioning meant for a wider header: the button lands past the
+      right edge of the viewport and cannot be clicked at all. */
+.export { position: absolute; left: 1400px; top: 16px; padding: 9px 16px; font: inherit; }
+
+/* 2. Two absolutely positioned lines that were fine until the plan name grew. */
+.plan { position: relative; height: 48px; margin-bottom: 24px; }
+.plan-name { position: absolute; left: 0; top: 6px; width: 260px; font-weight: 600; }
+.plan-note { position: absolute; left: 4px; top: 10px; width: 250px; color: #5a616b; }
+
+label { display: block; font-weight: 600; margin-bottom: 4px; }
+input { width: 320px; padding: 8px; font: inherit; border: 1px solid #c3c8cf; border-radius: 4px; }
+
+/* 3. A fixed width plus overflow:hidden and no ellipsis — the sentence is cut. */
+.hint { color: #5a616b; margin: 6px 0 20px; width: 180px; overflow: hidden; white-space: nowrap; }
+
+button { padding: 9px 16px; font: inherit; border: 0; border-radius: 4px; background: #1a1d21; color: #fff; }
+
+/* 4. A wide table with no scroll container drags the whole page sideways. */
+.usage { margin-top: 32px; }
+table { border-collapse: collapse; width: 1600px; }
+th, td { padding: 8px 14px; text-align: left; border-bottom: 1px solid #e3e6ea; white-space: nowrap; }
+
+/* 5. Legal text shrunk until it fit, rather than until it could be read. */
+.legal { color: #8a9099; font-size: 8px; margin-top: 24px; }

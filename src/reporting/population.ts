@@ -106,29 +106,46 @@ const pct = (n: number): string => `${Math.round(n * 100)}%`;
 /** Compact terminal rendering. Returns "" when there is nothing worth showing. */
 export function renderPopulation(pop: PopulationSummary): string {
   if (pop.totalRuns === 0) return "";
-  const lines: string[] = [];
 
-  const cohorts = [...pop.byPersona, ...pop.byTrait];
   // With one cohort there is no comparison to make, and the overall numbers
   // are already in the summary line above.
+  const cohorts = [...pop.byPersona, ...pop.byTrait];
   if (cohorts.length < 2) return "";
 
+  // The two groupings are the SAME runs counted twice. Printed as one list they
+  // appear to sum to more runs than were executed, so they are kept apart and
+  // the trait section says outright that it is a re-slice.
   const width = Math.max(...cohorts.map((c) => c.name.length)) + 2;
-  lines.push(`  ${"cohort".padEnd(width)}runs  completed  abandoned`);
-  for (const c of cohorts) {
-    lines.push(
-      `  ${c.name.padEnd(width)}${String(c.runs).padEnd(6)}${pct(c.completionRate).padEnd(11)}${c.abandoned}`,
-    );
+  const row = (c: CohortStats): string =>
+    `    ${c.name.padEnd(width)}${String(c.runs).padEnd(6)}${pct(c.completionRate).padEnd(11)}${c.abandoned}`;
+  const header = `  ${" ".repeat(2)}${"".padEnd(width)}runs  completed  abandoned`;
+
+  const lines: string[] = [];
+  if (pop.byPersona.length > 0) {
+    lines.push("  by persona");
+    lines.push(header);
+    for (const c of pop.byPersona) lines.push(row(c));
+  }
+  if (pop.byTrait.length > 0) {
+    if (lines.length > 0) lines.push("");
+    lines.push(`  by behaviour — the same ${pop.totalRuns} runs, grouped differently`);
+    lines.push(header);
+    for (const c of pop.byTrait) lines.push(row(c));
   }
 
-  // The gap between the best and worst cohort is the number worth acting on.
-  const best = cohorts.reduce((a, b) => (a.completionRate >= b.completionRate ? a : b));
-  const worst = cohorts.reduce((a, b) => (a.completionRate <= b.completionRate ? a : b));
-  if (best !== worst && best.completionRate - worst.completionRate >= 0.2) {
-    lines.push(
-      `\n  "${worst.name}" completed ${pct(worst.completionRate)} against "${best.name}" at ${pct(best.completionRate)} —` +
-        ` the average hides that gap.`,
-    );
+  // The gap worth acting on is between cohorts of the SAME grouping. Comparing
+  // a persona against a trait band compares two overlapping sets, which can
+  // report a gap between a group and part of itself.
+  const gapGroup = pop.byPersona.length >= 2 ? pop.byPersona : pop.byTrait;
+  if (gapGroup.length >= 2) {
+    const best = gapGroup.reduce((a, b) => (a.completionRate >= b.completionRate ? a : b));
+    const worst = gapGroup.reduce((a, b) => (a.completionRate <= b.completionRate ? a : b));
+    if (best !== worst && best.completionRate - worst.completionRate >= 0.2) {
+      lines.push(
+        `\n  "${worst.name}" completed ${pct(worst.completionRate)} against "${best.name}" at ${pct(best.completionRate)} —` +
+          ` the average hides that gap.`,
+      );
+    }
   }
 
   lines.push(`\n  Simulated users, not a prediction about real ones.`);
