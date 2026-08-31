@@ -15,6 +15,7 @@ import { resolveUrl } from "../core/config";
 import { runChecks, evaluate } from "../evaluators";
 import { deriveObservations } from "../observers";
 import { writeRunRecord } from "./recorder";
+import { finalizeVideo, type RunVideo } from "../reporting/video";
 import type {
   AgentBelief,
   AgentAction,
@@ -50,6 +51,27 @@ export interface RunDeps {
 }
 
 const RESET_TIMEOUT_MS = 5000;
+
+/**
+ * Close the driver and place its recording beside the rest of the evidence.
+ *
+ * Idempotent: the finally block still closes, and closing twice is harmless,
+ * so a run that throws before this point still shuts its browser down.
+ */
+async function finalizeRunVideo(
+  driver: BrowserDriver,
+  runDirAbs: string,
+): Promise<RunVideo | undefined> {
+  try {
+    await driver.close();
+    const raw = driver.videoFile?.();
+    if (!raw) return undefined;
+    const video = finalizeVideo(raw, runDirAbs);
+    return video.webm || video.mp4 ? video : undefined;
+  } catch {
+    return undefined; // a missing video must never fail a run
+  }
+}
 
 export function perceptionDigestOf(url: string, elements: Array<{ role: string; name: string; nth: number }>): string {
   return sha256(stableStringify({ url, els: elements.map((e) => [e.role, e.name, e.nth]) }));
@@ -130,7 +152,7 @@ async function executeConcurrentRun(
   deps: RunDeps,
   runDirAbs: string,
   finish: (
-    partial: Pick<RunRecord, "steps" | "observations" | "evaluation">,
+    partial: Pick<RunRecord, "steps" | "observations" | "evaluation"> & Partial<Pick<RunRecord, "video">>,
     usageFrom?: AgentProvider[],
   ) => RunRecord,
 ): Promise<RunRecord> {
@@ -149,6 +171,7 @@ async function executeConcurrentRun(
       workDir: join(runDirAbs, `actor-${actor.name}`),
       uploadSizeKB: actor.persona.uploadSizeKB,
       uploadSeed: `${plan.subSeed}:${actor.name}:upload`,
+      ...(config.browser.recordVideo ? { recordVideo: true } : {}),
       chaos: config.chaos,
       chaosSeed: `${plan.subSeed}:${actor.name}`,
       redactor: new Redactor(config.redaction),
@@ -472,6 +495,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunRecor
     workDir: runDirAbs,
     uploadSizeKB: plan.persona.uploadSizeKB,
     uploadSeed: `${plan.subSeed}:upload`,
+    ...(config.browser.recordVideo ? { recordVideo: true } : {}),
     chaos: config.chaos,
     chaosSeed: plan.subSeed,
   });
@@ -650,11 +674,17 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunRecor
         detail: `evaluator failed: ${err instanceof Error ? err.message : String(err)}`,
       }));
     }
+    // Close before building the record: Playwright only finalises the video
+    // file on context close, so the path does not exist until now. Closing here
+    // rather than in `finally` is what lets the record carry the video.
+    const video = await finalizeRunVideo(driver, runDirAbs);
+
     const observations = deriveObservations(steps, ending, config.observers);
     return finish({
       steps,
       observations,
       evaluation: evaluate({ checkResults, ending, belief, observations, setupFailed: false }),
+      ...(video ? { video } : {}),
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

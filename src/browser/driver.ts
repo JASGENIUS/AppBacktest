@@ -45,6 +45,8 @@ import { DEFAULT_CHAOS, decideChaos, forcedDecisionFor } from "../chaos";
 import type { ChaosEvent } from "../chaos";
 
 const WAIT_CAP_MS = 2000;
+/** Below this, a request is not what made anyone wait. */
+const SLOW_REQUEST_MS = 500;
 /** Watch mode pacing: slow every Playwright op, and let the cursor glide land. */
 const WATCH_SLOW_MO_MS = 220;
 const WATCH_CURSOR_SETTLE_MS = 520;
@@ -104,6 +106,7 @@ class PlaywrightDriver implements BrowserDriver {
   private chaosRng: RngLike;
   private chaosOrdinal = 0;
   private chaosEvents: ChaosEvent[] = [];
+  private videoPath?: string;
   /** Actions dispatched so far — shown in the watch HUD. */
   private actCount = 0;
 
@@ -132,17 +135,27 @@ class PlaywrightDriver implements BrowserDriver {
       headless: this.opts.headless,
       ...(this.opts.watch ? { slowMo: WATCH_SLOW_MO_MS } : {}),
     });
-    this.context = await this.browser.newContext(
+    const viewport =
       this.opts.device === "mobile"
+        ? { width: 390, height: 844 }
+        : { width: 1280, height: 800 };
+
+    this.context = await this.browser.newContext({
+      viewport,
+      ...(this.opts.device === "mobile"
         ? {
-            viewport: { width: 390, height: 844 },
             userAgent:
               "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
             hasTouch: true,
             isMobile: true,
           }
-        : { viewport: { width: 1280, height: 800 } },
-    );
+        : {}),
+      // Video is written by Playwright on context.close(), so it costs nothing
+      // during the run and cannot slow an action down or change its timing.
+      ...(this.opts.recordVideo
+        ? { recordVideo: { dir: join(this.opts.workDir, "video"), size: viewport } }
+        : {}),
+    });
     await this.installChaos();
 
     // Bind BEFORE the init script so in-page toasts reach Node the instant
@@ -252,6 +265,23 @@ class PlaywrightDriver implements BrowserDriver {
   }
 
   /** Chaos events recorded so far, drained into the step record. */
+  /**
+   * Did chaos delay this URL during the current step?
+   *
+   * Matched on URL rather than request identity, because the route handler and
+   * the requestfinished event see different request objects. A false positive
+   * only suppresses a performance finding; a false negative would report our
+   * own injected latency as the application being slow, which is the harness
+   * blaming the app for its own work — much the worse error.
+   */
+  private wasInjected(url: string): boolean {
+    return this.chaosEvents.some((e) => {
+      if (e.effect !== "delay") return false;
+      const bare = e.url.split("?")[0] ?? e.url;
+      return url.startsWith(bare) || bare.startsWith(url.split("?")[0] ?? url);
+    });
+  }
+
   drainChaos(): ChaosEvent[] {
     const events = this.chaosEvents;
     this.chaosEvents = [];
@@ -296,6 +326,29 @@ class PlaywrightDriver implements BrowserDriver {
           status: res.status(),
           atMs: Date.now(),
         });
+      }
+    });
+
+    // Slow requests, for performance reporting. Only the slow ones are kept:
+    // recording every asset would bloat the record without adding signal, and
+    // the interesting question is "what made a person wait", not "what loaded".
+    page.on("requestfinished", (req) => {
+      try {
+        const timing = req.timing();
+        const duration = timing.responseEnd - timing.startTime;
+        if (!Number.isFinite(duration) || duration < SLOW_REQUEST_MS) return;
+        const url = this.redactor.url(req.url());
+        this.networkBuf.push({
+          method: req.method(),
+          url,
+          status: 0, // completed; the status itself is not the point here
+          atMs: Date.now(),
+          durationMs: Math.round(duration),
+          // A request this harness deliberately held is not the app being slow.
+          ...(this.wasInjected(req.url()) ? { injected: true } : {}),
+        });
+      } catch {
+        // timing() throws for some request types — never fail a run over it
       }
     });
     page.on("dialog", (dialog) => {
@@ -683,7 +736,24 @@ class PlaywrightDriver implements BrowserDriver {
   }
 
   async close(): Promise<void> {
+    // The context must close before the browser, because Playwright only
+    // finalises the video file on context close — killing the browser first
+    // leaves a truncated, unplayable .webm.
+    if (this.opts.recordVideo) {
+      const video = this.page?.video();
+      await this.context?.close().catch(() => {});
+      try {
+        this.videoPath = video ? await video.path() : undefined;
+      } catch {
+        this.videoPath = undefined; // recording failed; not worth failing a run
+      }
+    }
     await this.browser?.close().catch(() => {});
+  }
+
+  /** Absolute path of the recorded video, once close() has finalised it. */
+  videoFile(): string | undefined {
+    return this.videoPath;
   }
 }
 

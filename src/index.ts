@@ -22,6 +22,7 @@ import { writeReplayHtml } from "./reporting/replayHtml";
 import { buildFindings, sortFindings } from "./findings";
 import { correlateSource } from "./findings/source";
 import { buildUxFindings } from "./ux";
+import { buildPerformanceFindings } from "./findings/performance";
 import { preflight } from "./cli/preflight";
 import { applyMode, type TestMode } from "./core/modes";
 import type {
@@ -44,6 +45,8 @@ export interface RunBacktestArgs {
   watch?: boolean;
   /** Depth preset (spec 21). Overrides runs, and enables chaos unless you configured your own. */
   mode?: TestMode;
+  /** Record a video of each run. */
+  video?: boolean;
   /** Print per-step progress to the terminal (default true). */
   print?: boolean;
   events?: EngineEvents;
@@ -80,6 +83,7 @@ export async function runBacktest(args: RunBacktestArgs): Promise<BacktestReport
     }
   }
 
+  if (args.video) config.browser.recordVideo = true;
   if (args.headed || args.watch) config.browser.headless = false;
   if (args.watch) config.browser.watch = true;
 
@@ -144,7 +148,8 @@ export async function runBacktest(args: RunBacktestArgs): Promise<BacktestReport
   const runDirOf = (r: RunRecord) => `runs/${r.runId}`;
   const bugs = buildFindings({ records, replay: config.replay, runDirOf });
   const ux = buildUxFindings({ records, ux: config.ux, replay: config.replay, runDirOf });
-  const findings = correlateSource(sortFindings([...bugs, ...ux]), resolveSourceConfig(config, configDir));
+  const perf = buildPerformanceFindings({ records, replay: config.replay, runDirOf });
+  const findings = correlateSource(sortFindings([...bugs, ...ux, ...perf]), resolveSourceConfig(config, configDir));
 
   // A replay viewer per run, written beside that run's screenshots.
   for (const record of records) {
@@ -203,7 +208,8 @@ export function rebuildReport(configPath: string): string {
   const runDirOf = (r: RunRecord) => `runs/${r.runId}`;
   const bugs = buildFindings({ records, replay: config.replay, runDirOf });
   const ux = buildUxFindings({ records, ux: config.ux, replay: config.replay, runDirOf });
-  const findings = correlateSource(sortFindings([...bugs, ...ux]), resolveSourceConfig(config, configDir));
+  const perf = buildPerformanceFindings({ records, replay: config.replay, runDirOf });
+  const findings = correlateSource(sortFindings([...bugs, ...ux, ...perf]), resolveSourceConfig(config, configDir));
 
   for (const record of records) {
     try {

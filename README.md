@@ -425,6 +425,36 @@ Nemotron-3-Super discovered the planted bug in its own way — it re-clicked
 created **three** POD records, and confidently reported success. The state
 check disagreed. That's the product.
 
+## Video and performance
+
+```bash
+npx appbacktest run --video
+```
+
+Records the whole run. Playwright writes `run.webm`; if ffmpeg is on PATH you
+also get `run.mp4`, because a recording of a bug usually has to travel to a
+ticket or a chat window and webm does not survive that trip. Both are embedded
+in the replay viewer above the step scrubber, with download links.
+
+Recording costs nothing during the run — the file is written on browser close,
+so it cannot slow an action down or change what the run measures.
+
+**Performance findings** come from real request timings, grouped by route shape
+so `/orders/1` and `/orders/2` are one endpoint:
+
+```
+POST /api/orders is consistently slow
+  median 2,240ms across 6 calls in 3 runs, worst 3,110ms
+  Above about three seconds a person stops trusting that the action worked,
+  and starts clicking again.
+```
+
+Two rules keep those honest. **Chaos-injected latency is never reported** — the
+harness delaying a request and then calling the app slow would be blaming it for
+our own work. And **a single slow response is never a finding**: one cold start
+is an anecdote, so it takes repetition, and the number quoted is the median so a
+lone outlier cannot manufacture a problem.
+
 ## Depth: one flag instead of a config session
 
 Nobody wants to choose a run count and a chaos rule set before finding out
@@ -639,7 +669,7 @@ final DOM.
 | Command | What it does | Exit code |
 |---|---|---|
 | `appbacktest init` | scaffold config + artifact tree | |
-| `appbacktest run [--seed N] [--scenario name] [--mode M] [--headed] [--watch]` | run the backtest, streaming every step (`--watch` = visible browser, slowed, cursor + HUD) | failed runs |
+| `appbacktest run [--seed N] [--scenario name] [--mode M] [--video] [--headed] [--watch]` | run the backtest, streaming every step (`--watch` = visible browser, slowed, cursor + HUD) | failed runs |
 | `appbacktest replay <runId>` | strict replay — recorded trace, recorded perturbations, **no LLM ever** | 0 fixed · 1 reproduced · 2 diverged · 3 inconclusive |
 | `appbacktest promote <runId>` | copy run + evidence into `.backtests/regressions/` (commit that dir) | |
 | `appbacktest regression` | strict-replay every fixture; REPRODUCED **and** DIVERGED fail the gate | gate failures |

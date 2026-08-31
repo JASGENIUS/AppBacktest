@@ -62,7 +62,8 @@ program
   .option("--headed", "show the browser window", false)
   .option("--watch", "watch the probe: visible browser, slowed down, cursor + HUD", false)
   .option("--mode <mode>", `depth preset: ${MODES.join(" | ")}`)
-  .action(async (opts: { config: string; seed?: string; scenario?: string; headed: boolean; watch: boolean; mode?: string }) => {
+  .option("--video", "record a video of each run (webm, plus mp4 when ffmpeg is available)", false)
+  .action(async (opts: { config: string; seed?: string; scenario?: string; headed: boolean; watch: boolean; mode?: string; video: boolean }) => {
     try {
       if (opts.mode && !isTestMode(opts.mode)) {
         throw new Error(`unknown mode "${opts.mode}" — one of: ${MODES.join(", ")}`);
@@ -77,6 +78,7 @@ program
         headed: opts.headed,
         watch: opts.watch,
         ...(opts.mode ? { mode: opts.mode as TestMode } : {}),
+        ...(opts.video ? { video: true } : {}),
       });
       process.exit(Math.min(report.totals.failed + report.totals.setupFailed, 100));
     } catch (err) {

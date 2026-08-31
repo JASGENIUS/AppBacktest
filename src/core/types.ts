@@ -198,6 +198,11 @@ export interface BrowserConfig {
   actionTimeoutMs: number;
   /** Watch mode (CLI `--watch`): visible browser, slowed down, cursor + HUD. */
   watch?: boolean;
+  /**
+   * Record a video of every run (CLI `--video`). Playwright writes it on
+   * context close, so it costs nothing during the run and cannot alter timing.
+   */
+  recordVideo?: boolean;
 }
 
 export interface ObserverConfig {
@@ -390,6 +395,17 @@ export interface NetworkEntry {
   /** HTTP status, or -1 for a failed/aborted request. */
   status: number;
   atMs?: number;
+  /**
+   * Wall-clock duration. Recorded only for requests slow enough to be worth
+   * keeping — logging every asset would bloat the record without adding signal.
+   */
+  durationMs?: number;
+  /**
+   * True when AppBacktest's own chaos rules delayed this request. Load-bearing:
+   * without it, injected latency would be reported back as an application
+   * performance problem, which is the harness blaming the app for its own work.
+   */
+  injected?: boolean;
 }
 
 /** A toast / aria-live message with the moment it appeared. */
@@ -575,6 +591,8 @@ export interface RunRecord {
   steps: StepRecord[];
   observations: Observation[];
   evaluation: Evaluation;
+  /** Video of this run, when recording was on. POSIX paths relative to the run dir. */
+  video?: { webm?: string; mp4?: string };
   replayOf?: string;
   replayOutcome?: ReplayOutcome;
   /** First step where strict replay diverged + why (when DIVERGED). */
@@ -799,6 +817,8 @@ export interface DriverOptions {
   watch?: boolean;
   /** Shown in the watch HUD. */
   goal?: string;
+  /** Record a video of the whole run. Written by Playwright on context close. */
+  recordVideo?: boolean;
   /** Environmental chaos rules. Off unless configured. */
   chaos?: ChaosConfig;
   /** Seed for chaos decisions — usually the run sub-seed. */
@@ -855,6 +875,8 @@ export interface BrowserDriver {
   screenshot(absPath: string): Promise<void>;
   /** Incidents accumulated since the last drain (console, network, toasts, dialogs, tab switches). */
   drainIncidents(): IncidentDrain;
+  /** Absolute path of the recorded video, once close() has finalised it. */
+  videoFile?(): string | undefined;
   /** Chaos events injected since the last drain. */
   drainChaos(): ChaosEvent[];
   visibleText(): Promise<string>;

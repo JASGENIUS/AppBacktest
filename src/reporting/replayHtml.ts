@@ -81,6 +81,10 @@ export function renderReplayHtml(
   .wrap{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:0;height:calc(100vh - 58px)}
   .stage{padding:16px;overflow:auto;background:#0a0d13;display:flex;flex-direction:column;gap:12px}
   .shot{width:100%;border:1px solid #222836;background:#fff;border-radius:4px}
+  .videobox{display:flex;flex-direction:column;gap:6px}
+  .runvideo{width:100%;max-height:52vh;background:#000;border:1px solid #222836;border-radius:4px}
+  .dl{color:#7dd3fc;text-decoration:none;margin-right:10px}
+  .dl:hover{text-decoration:underline}
   .shot-empty{padding:40px;text-align:center;color:#5c6678;border:1px dashed #222836;border-radius:4px}
   .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
   button{font:inherit;background:#1a2130;color:#e6e9ef;border:1px solid #2b3446;padding:6px 12px;border-radius:4px;cursor:pointer}
@@ -120,6 +124,7 @@ ${
       <span class="now" id="now">00:00.000</span>
       <span class="muted" id="what"></span>
     </div>
+    ${videoBlock(record)}
     <div id="shotbox"></div>
   </div>
   <div class="side" id="side"></div>
@@ -181,6 +186,31 @@ if(location.hash.startsWith("#t=")) seekTo(Number(location.hash.slice(3))); else
 }
 
 /** Write replay.html beside the run's screenshots. Returns its POSIX path. */
+/**
+ * The run video, above the step-by-step scrubber.
+ *
+ * mp4 is listed first because it plays everywhere — the webm is the original,
+ * but a recording of a bug usually has to travel to a ticket or a chat window,
+ * and webm does not survive that trip. Both are offered as downloads for the
+ * same reason: the useful thing to do with a recording is send it to someone.
+ */
+function videoBlock(record: RunRecord): string {
+  const video = record.video;
+  if (!video?.webm && !video?.mp4) return "";
+  const sources = [
+    video.mp4 ? `<source src="${video.mp4}" type="video/mp4">` : "",
+    video.webm ? `<source src="${video.webm}" type="video/webm">` : "",
+  ].join("");
+  const links = [
+    video.mp4 ? `<a class="dl" href="${video.mp4}" download>mp4</a>` : "",
+    video.webm ? `<a class="dl" href="${video.webm}" download>webm</a>` : "",
+  ].join("");
+  return `<div class="videobox">
+      <video controls preload="metadata" class="runvideo">${sources}</video>
+      <div class="muted">full recording of this run &middot; ${links}</div>
+    </div>`;
+}
+
 export function writeReplayHtml(
   record: RunRecord,
   runDirAbs: string,
