@@ -10,6 +10,7 @@ import type {
   TextCheck,
 } from "../core/types";
 import { getPath } from "./jsonpath";
+import type { DbHandle, DbRow } from "../db";
 
 /** Stringified `actual` values are truncated to this many characters (with "…"). */
 const ACTUAL_MAX_CHARS = 300;
@@ -25,6 +26,8 @@ export interface RunChecksOptions {
   settleMs?: number;
   /** Interval between polls of a failing check. Default 500 (8 polls ≈ 4s). */
   pollMs?: number;
+  /** Open read-only database handle, when the config declares one. */
+  db?: DbHandle;
   /** Every toast/aria-live message captured during the run (for `transient` checks). */
   transients?: string[];
 }
@@ -270,11 +273,84 @@ function evalTransient(
   };
 }
 
+/**
+ * The independent oracle: ask the database, not the application.
+ *
+ * `count` asserts how many rows came back. `equals` compares the single value
+ * when the result is one row of one column — which is what `select count(*)`
+ * and `select status from …` return, and therefore what people write — and the
+ * whole row array otherwise.
+ */
+async function evalDb(
+  check: Extract<CheckConfig, { type: "db" }>,
+  db: DbHandle | undefined,
+): Promise<CheckResult> {
+  if (!db) {
+    return {
+      check,
+      passed: false,
+      errored: true,
+      detail:
+        "a db check needs a database: add `database: { urlEnv: DATABASE_URL }` to appbacktest.yaml " +
+        "and put the connection string in .env",
+    };
+  }
+
+  let rows: DbRow[];
+  try {
+    rows = await db.query(check.query, check.params ?? []);
+  } catch (err) {
+    // Never surfaces the connection string: the message is the driver's, and
+    // drivers report the failing statement, not the credential.
+    return { check, passed: false, errored: true, detail: `query failed: ${(err as Error).message}` };
+  }
+
+  if (check.count !== undefined) {
+    const passed = rows.length === check.count;
+    return {
+      check,
+      passed,
+      errored: false,
+      actual: rows.length,
+      ...(passed ? {} : { detail: `expected ${check.count} row(s), got ${rows.length}` }),
+    };
+  }
+
+  const single = singleValue(rows);
+  const actual = single === NOT_SINGLE ? rows : single;
+  // Same comparison the http check uses, so the two never disagree about
+  // what "equal" means.
+  const passed = stableStringify(actual) === stableStringify(check.equals);
+  return {
+    check,
+    passed,
+    errored: false,
+    actual,
+    ...(passed
+      ? {}
+      : { detail: `expected ${JSON.stringify(check.equals)}, got ${JSON.stringify(actual)?.slice(0, 160)}` }),
+  };
+}
+
+/** Sentinel: the result was not a single scalar, so compare the rows instead. */
+const NOT_SINGLE = Symbol("not-single");
+
+function singleValue(rows: DbRow[]): unknown {
+  if (rows.length !== 1) return NOT_SINGLE;
+  const keys = Object.keys(rows[0]!);
+  if (keys.length !== 1) return NOT_SINGLE;
+  const v = rows[0]![keys[0]!];
+  // sqlite and pg both hand back bigint for COUNT on some paths; a config
+  // saying `equals: 1` should not fail against 1n.
+  return typeof v === "bigint" ? Number(v) : v;
+}
+
 async function evaluateOnce(
   check: CheckConfig,
   driver: BrowserDriver,
   appUrl: string,
   transients: string[],
+  db: DbHandle | undefined,
 ): Promise<CheckResult> {
   try {
     switch (check.type) {
@@ -290,6 +366,8 @@ async function evaluateOnce(
         return await evalElement(check, driver);
       case "http":
         return await evalHttp(check, driver, appUrl);
+      case "db":
+        return await evalDb(check, db);
     }
   } catch (err) {
     return {
@@ -322,11 +400,11 @@ export async function runChecks(
   const results: CheckResult[] = [];
   for (const check of checks) {
     let attempts = 1;
-    let result = await evaluateOnce(check, driver, appUrl, transients);
+    let result = await evaluateOnce(check, driver, appUrl, transients, opts.db);
     // transient checks are pure trace data — re-polling cannot change them
     while (!result.passed && !result.errored && check.type !== "transient" && attempts <= MAX_POLLS) {
       await sleep(pollMs);
-      result = await evaluateOnce(check, driver, appUrl, transients);
+      result = await evaluateOnce(check, driver, appUrl, transients, opts.db);
       attempts += 1;
     }
     results.push({ ...result, attempts });

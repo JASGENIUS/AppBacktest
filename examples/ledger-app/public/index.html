@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Ledger — Place an order</title>
+<style>
+ body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#16181c;background:#fbfbfc}
+ main{max-width:520px;margin:0 auto;padding:40px 24px}
+ h1{font-size:22px;margin:0 0 4px} p.sub{color:#5a616b;margin:0 0 28px}
+ label{display:block;font-weight:600;margin-bottom:6px}
+ input{width:100%;padding:10px;font:inherit;border:1px solid #c9ced6;border-radius:6px;box-sizing:border-box}
+ button{margin-top:18px;padding:11px 18px;font:inherit;border:0;border-radius:6px;background:#16181c;color:#fff;cursor:pointer}
+ #status{margin-top:18px;font-weight:600;color:#127a4b;min-height:24px}
+ table{margin-top:28px;border-collapse:collapse;width:100%}
+ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #e6e9ee}
+</style></head>
+<body><main>
+  <h1>Place an order</h1>
+  <p class="sub">Enter a reference and confirm. Your orders appear below.</p>
+  <label for="ref">Order reference</label>
+  <input id="ref" value="ACME-1042">
+  <button id="place">Confirm order</button>
+  <p id="status" role="status" aria-live="polite"></p>
+  <table><thead><tr><th>Ref</th><th>Total</th></tr></thead><tbody id="rows"></tbody></table>
+<script>
+const refEl=document.getElementById("ref"), status=document.getElementById("status"), rows=document.getElementById("rows");
+async function refresh(){
+  const list=await (await fetch("/api/orders")).json();
+  rows.innerHTML=list.map(o=>`<tr><td>${o.ref}</td><td>$${o.total}</td></tr>`).join("");
+}
+document.getElementById("place").addEventListener("click",async()=>{
+  const r=await fetch("/api/orders",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({ref:refEl.value})});
+  status.textContent = r.ok ? "Order confirmed" : "Could not place the order";
+  await refresh();
+});
+refresh();
+</script>
+</main></body></html>

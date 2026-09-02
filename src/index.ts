@@ -6,6 +6,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { loadConfig } from "./core/config";
+import { openDatabase, resolveConnection } from "./db";
 import { configHash } from "./core/hash";
 import { generateWorld } from "./core/worldgen";
 import { createProvider } from "./providers";
@@ -119,6 +120,13 @@ export async function runBacktest(args: RunBacktestArgs): Promise<BacktestReport
     },
   };
 
+  // Opened once for the whole session and handed to every run. Opened AFTER
+  // the app so a bad connection string fails before any browser work, and
+  // closed in the same finally as the app so a crash cannot leak a connection.
+  const db = config.database
+    ? await openDatabase(resolveConnection(config.database, process.env))
+    : undefined;
+
   const startedAt = new Date().toISOString();
   const records: RunRecord[] = [];
   try {
@@ -138,11 +146,13 @@ export async function runBacktest(args: RunBacktestArgs): Promise<BacktestReport
           configHashValue: ctx.configHashValue,
           appbacktestVersion,
           events,
+          db,
         }),
       );
     }
   } finally {
     await app.stop();
+    await db?.close();
   }
 
   // --- Interpretation: evidence → findings → replay artifacts ---

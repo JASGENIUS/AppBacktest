@@ -1,0 +1,8 @@
+{
+  "description": "Confirm one order. The persona's seeded double-click is what submits it twice — nobody scripted a duplicate.",
+  "decisions": [
+    { "kind": "click", "ref": { "role": "button", "nameContains": "Confirm order" } },
+    { "kind": "wait", "ms": 500 },
+    { "kind": "done", "outcome": "success", "summary": "Placed the order and saw it confirmed." }
+  ]
+}

@@ -65,6 +65,12 @@ function reproduction(record: RunRecord): string[] {
 function describeCheck(r: CheckResult): string {
   const c = r.check;
   switch (c.type) {
+    case "db":
+      // The query itself is the most useful description: it is exactly what a
+      // developer would paste into their own client to check by hand.
+      return `${c.query.replace(/\s+/g, " ").slice(0, 90)} — expected ${
+        c.count !== undefined ? `${c.count} row(s)` : JSON.stringify(c.equals)
+      }, got ${JSON.stringify(r.actual)?.slice(0, 120) ?? "nothing"}`;
     case "http":
       return `${c.url}${c.path ? ` (${c.path})` : ""} — expected ${
         c.count !== undefined ? `count ${c.count}` : c.equals !== undefined ? JSON.stringify(c.equals) : `status ${c.expectStatus}`

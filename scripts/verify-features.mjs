@@ -658,6 +658,64 @@ ${r.out}`);
 }
 
 // ---------------------------------------------------------------------------
+group("Database checks — the independent oracle");
+
+const LEDGER = "examples/ledger-app/appbacktest.yaml";
+const LEDGER_OUT = join(ROOT, "examples/ledger-app/.backtests");
+const LEDGER_ENV = { LEDGER_DB: join(ROOT, "examples/ledger-app/ledger.db") };
+
+check("a db check catches a bug the app's own API denies", () => {
+  // The whole argument for this feature: the UI says one order, GET
+  // /api/orders says one order, and the orders table has two.
+  const r = cli(["run", "--config", LEDGER], LEDGER_ENV);
+  assert(r.code === 1, `expected 1 failed run, got exit ${r.code}
+${r.out.slice(-400)}`);
+  const rep = latestReport(LEDGER_OUT);
+  const results = rep.runs[0];
+  assert(rep.totals.discrepancies === 1, "a double write the app denies is a discrepancy");
+
+  const record = readJson(join(LEDGER_OUT, "runs", results.runId, "record.json"));
+  const byType = Object.fromEntries(record.evaluation.checkResults.map((c) => [c.check.type, c]));
+  // The http check PASSING is the point. If it ever fails, the demo has
+  // stopped demonstrating anything.
+  assert(byType.http?.passed === true, "the app's own API must still report success");
+  assert(byType.text?.passed === true, "the UI must still report success");
+  assert(byType.db?.passed === false, "the db check must be the one that fails");
+  assert(byType.db.actual === 2, `db check should see 2 rows, saw ${byType.db.actual}`);
+  return "http says 1 · UI says 1 · database says 2";
+});
+
+check("the same run passes once the database enforces uniqueness", () => {
+  cliOk(["run", "--config", LEDGER], 0, { ...LEDGER_ENV, FIXED: "1" });
+  const rep = latestReport(LEDGER_OUT);
+  assert(rep.totals.passed === 1 && rep.totals.failed === 0, "fixed build must pass");
+  return "unique index → all three checks agree";
+});
+
+check("a db check that could write is refused before anything runs", () => {
+  // Rejected at config load, not mid-run: a query that can never be allowed
+  // should fail before a browser is even launched.
+  const dir = mkdtempSync(join(tmpdir(), "abt-db-"));
+  try {
+    const base = readFileSync(join(ROOT, LEDGER), "utf8");
+    const evil = base.replace(
+      /- \{ type: db, query: "select id from orders where ref = \?".*\}/,
+      '- { type: db, query: "delete from orders", count: 0 }',
+    );
+    assert(evil !== base, "test did not manage to inject the write query");
+    const cfgPath = join(dir, "appbacktest.yaml");
+    writeFileSync(cfgPath, evil);
+    const r = cli(["run", "--config", cfgPath], LEDGER_ENV);
+    assert(r.code !== 0, "a writing db check must not be accepted");
+    assert(/never writes to your database/i.test(r.out), `no explanation given:
+${r.out.slice(-300)}`);
+    return "rejected at config load, with the reason";
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------------
 const passed = results.filter((r) => r.ok).length;

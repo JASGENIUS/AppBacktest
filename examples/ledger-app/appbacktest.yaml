@@ -1,0 +1,46 @@
+# Ledger — the demo where the app lies to its own API.
+#
+# Submitting twice writes TWO order rows. GET /api/orders de-duplicates on read
+# (a real and common caching mistake), so the endpoint reports exactly one and
+# the http check below PASSES on the broken build.
+#
+# The db check reads the orders table directly and sees both rows. That is the
+# entire argument for db checks: an http check asks the application whether the
+# application is right.
+
+app:
+  name: Ledger
+  url: http://localhost:4177
+  command: node server.js
+  resetHook: { method: POST, url: /api/reset }
+
+# Only the NAME of the variable. The connection string lives in .env, because
+# this file is committed and a password in it is a password in git forever.
+database:
+  urlEnv: LEDGER_DB
+
+provider:
+  type: fixture
+  path: ./fixtures/order.json
+
+personas:
+  hurried_buyer:
+    device: desktop
+    patience: low
+    doubleClickChance: 1.0   # the duplicate is a human mistake, not a script
+    traits: ["in a hurry"]
+
+scenarios:
+  place_order:
+    persona: hurried_buyer
+    goal: >
+      Confirm the order on screen and make sure exactly one order was placed.
+    checks:
+      - { type: text, contains: "Order confirmed" }
+      # The app's own API. Passes on the broken build — it is the thing lying.
+      - { type: http, url: /api/orders, count: 1 }
+      # The database. Cannot be talked round.
+      - { type: db, query: "select id from orders where ref = ?", params: ["ACME-1042"], count: 1 }
+
+runs: 1
+browser: { headless: true, actionTimeoutMs: 8000 }

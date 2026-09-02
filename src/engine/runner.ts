@@ -13,6 +13,7 @@ import { Redactor } from "../core/redaction";
 import { sha256, stableStringify } from "../core/hash";
 import { resolveUrl } from "../core/config";
 import { runChecks, evaluate } from "../evaluators";
+import type { DbHandle } from "../db";
 import { deriveObservations } from "../observers";
 import { writeRunRecord } from "./recorder";
 import { finalizeVideo, type RunVideo } from "../reporting/video";
@@ -48,6 +49,8 @@ export interface RunDeps {
   configHashValue: string;
   appbacktestVersion: string;
   events?: EngineEvents;
+  /** Read-only database handle for `db` checks; absent when none configured. */
+  db?: DbHandle;
 }
 
 const RESET_TIMEOUT_MS = 5000;
@@ -340,7 +343,7 @@ async function executeConcurrentRun(
     const transients = steps.flatMap((s) => s.incidents.transientMessages);
     let checkResults;
     try {
-      checkResults = await runChecks(plan.checks, primary.driver, config.app.url, { transients });
+      checkResults = await runChecks(plan.checks, primary.driver, config.app.url, { transients, db: deps.db });
     } catch (err) {
       checkResults = plan.checks.map((check) => ({
         check,
@@ -667,7 +670,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunRecor
     const transients = steps.flatMap((s) => s.incidents.transientMessages);
     let checkResults;
     try {
-      checkResults = await runChecks(plan.checks, driver, config.app.url, { transients });
+      checkResults = await runChecks(plan.checks, driver, config.app.url, { transients, db: deps.db });
     } catch (err) {
       checkResults = plan.checks.map((check) => ({
         check,

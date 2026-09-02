@@ -22,3 +22,6 @@ examples/**/node_modules/
 # compare artifacts
 **/.backtests/compare/
 .appbacktest-compare-*.yaml
+
+# Demo database, recreated on every run of examples/ledger-app
+examples/**/*.db

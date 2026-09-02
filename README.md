@@ -455,6 +455,51 @@ our own work. And **a single slow response is never a finding**: one cold start
 is an anecdote, so it takes repetition, and the number quoted is the median so a
 lone outlier cannot manufacture a problem.
 
+## The database, not the app's opinion of the database
+
+Every other check here eventually asks the application whether the application
+is right. `http` checks are the strongest of those and they are still a
+conversation with the thing under test.
+
+```yaml
+database:
+  urlEnv: DATABASE_URL       # only the NAME — the string lives in .env
+
+checks:
+  - { type: db, query: "select id from orders where ref = ?", params: ["ACME-1042"], count: 1 }
+  - { type: db, query: "select status from loads where id = $1", params: ["WF-4124"], equals: "delivered" }
+```
+
+`examples/ledger-app` is the argument for it. Submitting twice writes two rows,
+and `GET /api/orders` de-duplicates on read — a real and very common caching
+mistake. So:
+
+```
+  UI says          "Order confirmed"     ✓ passed
+  GET /api/orders  count 1               ✓ passed
+  orders table     count 1               ✗ FAILED — actual 2
+```
+
+The screen lied, the API agreed with it, and the table did not. That failure is
+unreachable from inside the application.
+
+**It cannot write to your database, and that is enforced in three layers rather
+than promised in a paragraph.** The engine refuses — SQLite is opened readOnly,
+Postgres runs every query inside `BEGIN TRANSACTION READ ONLY`. The statement
+is gated: only a single SELECT survives, so `delete from orders`, a second
+statement behind a semicolon, and `with gone as (delete … returning *) select …`
+are all rejected **at config load, before a browser is even launched**. And the
+credential is yours to narrow — use a read-only role; it is the one layer this
+tool cannot implement for you.
+
+The gate is not the guarantee. The engine is. The gate is there so that when
+you write the wrong query you get a sentence explaining it rather than a
+permissions error from your database.
+
+SQLite needs no dependency at all (Node 22 ships `node:sqlite`). Postgres —
+including Supabase — needs `npm install pg`, which is optional so that people
+using neither never pay for it.
+
 ## Layout defects nobody screenshotted
 
 Every action a probe takes is already photographed. The screenshots were
@@ -861,7 +906,8 @@ Two layers of determinism, honestly separated:
 - Chromium only.
 - Perception blind spots: closed shadow DOM, canvas UIs, virtualized lists,
   drag-and-drop.
-- `http` checks trust the app's own API as oracle.
+- `http` checks trust the app's own API as oracle — use a `db` check when
+  that matters. MySQL and MongoDB are not supported yet.
 - Visual findings are geometric, not aesthetic: they catch text on top of text,
   never "this looks cheap".
 - Population numbers describe simulated users. They are not a prediction about
@@ -875,10 +921,10 @@ Two layers of determinism, honestly separated:
 Shipped since v0.1 was first written: multi-actor concurrency, identity-keyed
 fault injection (chaos), coverage-guided exploration, behavioural mutation,
 depth modes, `compare`, population reporting, visual defect detection, project
-autodetect, and the HTML report.
+autodetect, the HTML report, and database checks as an independent oracle.
 
-Still open: invariants (property-based checks over app state) · DB evaluators
-as an independent oracle · persistent users across runs · more providers
+Still open: invariants (property-based checks over app state) · persistent
+users across runs · more providers
 (OpenAI, local models) · mobile and API adapters · LLM-assisted UX judgment
 (advisory only, never the verdict).
 

@@ -115,7 +115,37 @@ export type CheckConfig =
       count?: number;
       equals?: unknown;
       expectStatus?: number;
+    }
+  | {
+      /**
+       * State assertion against the DATABASE, bypassing the application
+       * entirely — the only oracle in this tool the app under test cannot
+       * influence. An `http` check asks the app whether the app is right; an
+       * app that stores the wrong row and reads it back agrees with itself.
+       *
+       * `query` must be a single SELECT; see src/db for how that is enforced.
+       * `count` asserts the number of rows returned. `equals` compares the
+       * single returned value when the result is one row of one column, and
+       * the whole row array otherwise.
+       */
+      type: "db";
+      query: string;
+      params?: unknown[];
+      count?: number;
+      equals?: unknown;
     };
+
+/**
+ * Connection details for `db` checks.
+ *
+ * The connection string itself lives in an environment variable, never here:
+ * this file is committed, and a password in it is a password in the
+ * repository's history forever.
+ */
+export interface DatabaseConfig {
+  /** Name of the env var holding the connection string. */
+  urlEnv: string;
+}
 
 /** `text`/`no_text` also accept `at` (navigate there before evaluating). */
 export type TextCheck = Extract<CheckConfig, { type: "text" | "no_text" }> & {
@@ -231,6 +261,8 @@ export interface AppBacktestConfig {
   replay: ReplayConfig;
   /** Environmental chaos (spec 10). Off by default. */
   chaos: ChaosConfig;
+  /** Present only when `db` checks are in use. */
+  database?: DatabaseConfig;
   /** Artifact root, default ".backtests". */
   outDir: string;
 }

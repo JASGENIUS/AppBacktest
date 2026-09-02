@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
 import type { AppBacktestConfig } from "./types";
+import { assertReadOnly } from "../db";
 
 // Schemas mirror AppBacktestConfig exactly (see types.ts). .strict() everywhere:
 // unknown keys are errors, per DESIGN.md §5.
@@ -88,6 +89,27 @@ const checkSchema = z.discriminatedUnion("type", [
     .strict()
     .refine((c) => c.count !== undefined || c.equals !== undefined || c.expectStatus !== undefined, {
       message: "http check requires at least one of: count, equals, expectStatus",
+    }),
+  z
+    .object({
+      type: z.literal("db"),
+      query: z.string().min(1),
+      params: z.array(z.unknown()).optional(),
+      count: z.number().int().nonnegative().optional(),
+      equals: z.unknown().optional(),
+    })
+    .strict()
+    .refine((c) => c.count !== undefined || c.equals !== undefined, {
+      message: "db check requires at least one of: count, equals",
+    })
+    // Rejected here, at config load, rather than mid-run: a query that can
+    // never be allowed should fail before a browser is even launched.
+    .superRefine((c, ctx) => {
+      try {
+        assertReadOnly(c.query);
+      } catch (err) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: (err as Error).message, path: ["query"] });
+      }
     }),
 ]);
 
@@ -245,6 +267,9 @@ const configSchema = z
     source: sourceSchema.default({ enabled: false, maxFiles: 4000 }),
     replay: replaySchema.default({ beforeMs: 20000, afterMs: 10000 }),
     chaos: chaosSchema.default({ enabled: false, rules: [] }),
+    // Only the NAME of an env var. A connection string is a credential and
+    // this file gets committed.
+    database: z.object({ urlEnv: z.string().min(1) }).strict().optional(),
     outDir: z.string().min(1).default(".backtests"),
   })
   .strict()
