@@ -19,6 +19,9 @@ examples/**/node_modules/
 **/.backtests/**/run.mp4
 **/.backtests/**/video/
 
+# Temp config written by the storage-check verification, removed after it runs
+examples/**/appbacktest.missingdb.yaml
+
 # compare artifacts
 **/.backtests/compare/
 .appbacktest-compare-*.yaml

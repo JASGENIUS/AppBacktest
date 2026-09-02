@@ -500,6 +500,54 @@ SQLite needs no dependency at all (Node 22 ships `node:sqlite`). Postgres —
 including Supabase — needs `npm install pg`, which is optional so that people
 using neither never pay for it.
 
+## Apps with no server to ask
+
+A database check is the strongest oracle here, and a great many apps have no
+database to point it at. An offline-first field app, a PWA, anything built to
+survive losing signal — the state lives in `localStorage` or IndexedDB on the
+device. There is no endpoint, so every check falls back to reading the page,
+which is the one surface most likely to be lying.
+
+```yaml
+checks:
+  - { type: storage, area: local, key: fieldnotes.notes, count: 1 }
+  - { type: storage, area: local, key: draft, exists: false }
+  - { type: storage, area: indexeddb, database: fieldnotes, store: attachments, count: 1 }
+```
+
+`examples/storage-app` is the argument for it. Saving a note calls `persist()`
+one line before the note joins the list, so what reaches the device is
+permanently one note behind what is on screen:
+
+```
+  toast              "Saved offline"     ✓ passed
+  note in the list                       ✓ passed
+  attachments (IndexedDB)  count 1       ✓ passed
+  localStorage[fieldnotes.notes] count 1 ✗ FAILED — actual []
+```
+
+Nothing on the page can show that. It is wrong only after a reload — which for
+a driver means the next morning — and the attachment survived while the note it
+belonged to did not.
+
+`area` is `local`, `session` or `indexeddb`. `path` dot-walks, `count` asserts
+array length, `equals` compares, `exists` asserts presence alone — the same
+vocabulary as `http`. A Web Storage value is a string, and is used as its JSON
+parse when it parses, so `equals: 3` and `equals: "delivered"` both mean what
+they look like; IndexedDB records come back structured and are never reparsed.
+
+You supply names, never code, so unlike `db` there is no statement to gate: the
+read is read-only by construction. One consequence is worth stating, because
+getting it wrong would have been silent — `indexedDB.open(name)` *creates* a
+database when it is absent, at version 1 with no object stores, which would
+make the app's own upgrade never fire. So a database that is not already listed
+is never opened, and the check errors instead.
+
+```bash
+npm run demo:storage             # broken build — only the storage check fails
+FIXED=1 npm run demo:storage     # the two lines in the right order
+```
+
 ## Layout defects nobody screenshotted
 
 Every action a probe takes is already photographed. The screenshots were
@@ -826,8 +874,10 @@ browser: { headless: true, actionTimeoutMs: 8000 }
 Check types: `url` / `text` / `no_text` / `transient` / `element` /
 `no_element` (role + accessible name) / `http` (GET through the browser
 session — cookies flow — with `path` dot-walking, `count`, `equals`,
-`expectStatus`). `http` checks are the workhorse: *"exactly one order
-exists"* is something no toast can lie about. Use `transient` (not `text`)
+`expectStatus`) / `db` (the database directly) / `storage` (`localStorage`,
+`sessionStorage`, IndexedDB — for apps that keep their state on the device).
+`http` checks are the workhorse: *"exactly one order exists"* is something no
+toast can lie about. Use `transient` (not `text`)
 for toasts and aria-live messages — they auto-dismiss, so they're asserted
 against the recorded trace ("the user was shown X"), never raced against the
 final DOM.

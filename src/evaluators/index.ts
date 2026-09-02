@@ -7,6 +7,8 @@ import type {
   FailureKind,
   Observation,
   RunEnding,
+  StorageRead,
+  StorageReadResult,
   TextCheck,
 } from "../core/types";
 import { getPath } from "./jsonpath";
@@ -332,6 +334,134 @@ async function evalDb(
   };
 }
 
+/**
+ * The oracle for apps whose state never leaves the device.
+ *
+ * Weaker than `db` — the application writes this store, so an app that
+ * persists the wrong thing and renders it back still agrees with itself — but
+ * strictly stronger than reading the page, because it sees what was actually
+ * persisted rather than what was drawn. For a localStorage/IndexedDB app it is
+ * the only independent thing there is to ask.
+ *
+ * A missing key is an assertion FAILURE, not an error: "the app never stored
+ * it" is a finding, not a broken harness. `errored` is kept for the cases
+ * where the check genuinely could not be evaluated — the page refused the
+ * read, or the value cannot be walked the way the check asked.
+ */
+async function evalStorage(
+  check: Extract<CheckConfig, { type: "storage" }>,
+  driver: BrowserDriver,
+): Promise<CheckResult> {
+  const where =
+    check.area === "indexeddb"
+      ? `${check.database}/${check.store}${check.key ? `[${check.key}]` : ""}`
+      : `${check.area}Storage[${JSON.stringify(check.key)}]`;
+
+  let read: StorageReadResult;
+  try {
+    read = await driver.readStorage(toStorageRead(check));
+  } catch (err) {
+    return { check, passed: false, errored: true, detail: `${where}: ${(err as Error).message}` };
+  }
+
+  // `exists` asserts presence alone and is the whole check when it is the
+  // only assertion given.
+  if (check.exists !== undefined) {
+    const passed = read.found === check.exists;
+    const other = check.count !== undefined || check.equals !== undefined;
+    if (!passed || !other) {
+      return {
+        check,
+        passed,
+        errored: false,
+        actual: read.found,
+        ...(passed
+          ? {}
+          : { detail: check.exists ? `${where} is not set` : `${where} is set but should not be` }),
+      };
+    }
+  }
+
+  if (!read.found) {
+    return { check, passed: false, errored: false, detail: `${where} is not set` };
+  }
+
+  // Web Storage hands back a string; IndexedDB hands back structured data
+  // that must never be re-parsed. A string that parses is used as its parsed
+  // value, so `equals: 3` and `equals: "delivered"` both mean what they look
+  // like.
+  let value: unknown;
+  if (check.area === "indexeddb") {
+    value = read.value;
+  } else {
+    const raw = String(read.value ?? "");
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      if (check.path !== undefined) {
+        return {
+          check,
+          passed: false,
+          errored: true,
+          actual: truncActual(raw),
+          detail: `${where}: path ${JSON.stringify(check.path)} needs a JSON value, got a plain string`,
+        };
+      }
+      value = raw;
+    }
+  }
+
+  if (check.path !== undefined) {
+    value = getPath(value, check.path);
+    if (value === undefined) {
+      return {
+        check,
+        passed: false,
+        errored: true,
+        detail: `${where}: path not found: ${JSON.stringify(check.path)}`,
+      };
+    }
+  }
+
+  const failures: string[] = [];
+  if (check.count !== undefined) {
+    if (!Array.isArray(value)) {
+      return {
+        check,
+        passed: false,
+        errored: true,
+        actual: truncActual(value),
+        detail: `${where}: count requires an array, got ${value === null ? "null" : typeof value}`,
+      };
+    }
+    if (value.length !== check.count) failures.push(`expected count ${check.count}, got ${value.length}`);
+  }
+  if (check.equals !== undefined && stableStringify(value) !== stableStringify(check.equals)) {
+    failures.push(`expected ${truncActual(check.equals)}`);
+  }
+  return {
+    check,
+    passed: failures.length === 0,
+    errored: false,
+    actual: truncActual(value),
+    detail: joinDetail(...failures),
+  };
+}
+
+/** Narrow the check's flat config shape into the driver's request union. */
+function toStorageRead(check: Extract<CheckConfig, { type: "storage" }>): StorageRead {
+  if (check.area === "indexeddb") {
+    // Both are guaranteed by the config schema, which rejects the check at load.
+    return {
+      area: "indexeddb",
+      database: check.database!,
+      store: check.store!,
+      ...(check.key !== undefined ? { key: check.key } : {}),
+    };
+  }
+  return { area: check.area, key: check.key! };
+}
+
 /** Sentinel: the result was not a single scalar, so compare the rows instead. */
 const NOT_SINGLE = Symbol("not-single");
 
@@ -368,6 +498,8 @@ async function evaluateOnce(
         return await evalHttp(check, driver, appUrl);
       case "db":
         return await evalDb(check, db);
+      case "storage":
+        return await evalStorage(check, driver);
     }
   } catch (err) {
     return {

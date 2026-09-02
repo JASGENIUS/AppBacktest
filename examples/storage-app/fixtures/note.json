@@ -1,0 +1,8 @@
+{
+  "description": "Write one note and save it. Nothing exotic — the bug needs no unusual path, which is why nobody found it.",
+  "decisions": [
+    { "kind": "click", "ref": { "role": "button", "nameContains": "Save note" } },
+    { "kind": "wait", "ms": 500 },
+    { "kind": "done", "outcome": "success", "summary": "Saved the delivery note and saw it in the list." }
+  ]
+}

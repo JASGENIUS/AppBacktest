@@ -84,6 +84,18 @@ function describeCheck(r: CheckResult): string {
       return `${c.type} ${c.role} “${c.name}” — ${r.passed ? "found" : "not found"}`;
     case "url":
       return `url should contain “${c.contains}”, was ${JSON.stringify(r.actual)}`;
+    case "storage":
+      return `${
+        c.area === "indexeddb" ? `${c.database}/${c.store}` : `${c.area}Storage[${c.key}]`
+      }${c.path ? ` (${c.path})` : ""} — expected ${
+        c.count !== undefined
+          ? `count ${c.count}`
+          : c.equals !== undefined
+            ? JSON.stringify(c.equals)
+            : c.exists
+              ? "to be set"
+              : "not to be set"
+      }, got ${JSON.stringify(r.actual)?.slice(0, 120) ?? "nothing"}`;
   }
 }
 

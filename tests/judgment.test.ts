@@ -38,6 +38,7 @@ function makeDriver(overrides: Partial<BrowserDriver> = {}): BrowserDriver {
     visibleText: async () => "",
     currentUrl: () => "http://app.local/",
     contextGet: async () => ({ status: 200, body: "{}" }),
+    readStorage: async () => ({ found: false, value: undefined }),
     close: async () => {},
     ...overrides,
   };

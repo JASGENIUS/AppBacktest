@@ -133,7 +133,64 @@ export type CheckConfig =
       params?: unknown[];
       count?: number;
       equals?: unknown;
+    }
+  | {
+      /**
+       * State assertion against BROWSER storage — localStorage,
+       * sessionStorage, or IndexedDB.
+       *
+       * The oracle for apps that keep their state on the device. Such an app
+       * has no endpoint and no database to ask, so without this every
+       * assertion falls back to the DOM — the one surface most likely to be
+       * lying. This is weaker than `db` (the app writes the store, so an app
+       * that stores the wrong thing and renders it back agrees with itself)
+       * but strictly stronger than reading the rendered page, because it sees
+       * what was actually persisted rather than what was drawn.
+       *
+       * `key` is the storage key for local/session, and an optional record key
+       * for indexeddb (omit it to read the whole store). `database` and
+       * `store` are indexeddb-only and required there.
+       *
+       * For local/session the stored value is a string; it is used as its JSON
+       * parse when it parses and as the raw string when it does not, so
+       * `equals: "delivered"` and `equals: 3` both mean what they look like.
+       * IndexedDB records are already structured and are never re-parsed.
+       *
+       * `exists` asserts presence alone. `path` dot-walks the value, `count`
+       * asserts array length, `equals` asserts deep equality — the same three
+       * as `http`, deliberately.
+       *
+       * The user supplies names, never code, so there is no statement to gate:
+       * the read is read-only by construction.
+       */
+      type: "storage";
+      area: StorageArea;
+      key?: string;
+      database?: string;
+      store?: string;
+      path?: string;
+      count?: number;
+      equals?: unknown;
+      exists?: boolean;
     };
+
+/** Which browser store a `storage` check reads. */
+export type StorageArea = "local" | "session" | "indexeddb";
+
+/** A single read request handed to the driver. Names only — never code. */
+export type StorageRead =
+  | { area: "local" | "session"; key: string }
+  | { area: "indexeddb"; database: string; store: string; key?: string };
+
+export interface StorageReadResult {
+  /** Whether the key (or record) exists at all. Absent is not the same as empty. */
+  found: boolean;
+  /**
+   * local/session: the raw stored string. indexeddb: the structured record,
+   * or every record in the store when the request carried no key.
+   */
+  value: unknown;
+}
 
 /**
  * Connection details for `db` checks.
@@ -926,6 +983,8 @@ export interface BrowserDriver {
   currentUrl(): string;
   /** GET through the browser context's request client (cookies flow) — evaluators use this. */
   contextGet(url: string): Promise<{ status: number; body: string }>;
+  /** Read one key out of browser storage. Read-only: there is no write counterpart. */
+  readStorage(req: StorageRead): Promise<StorageReadResult>;
   close(): Promise<void>;
 }
 

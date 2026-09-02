@@ -1,0 +1,49 @@
+# Field Notes — the demo where there is nothing to ask but the browser.
+#
+# No API, no database: the notes live in localStorage and the attachments live
+# in IndexedDB, which is how offline-first field apps are actually built. Every
+# check this tool has apart from `storage` would be reading the same page the
+# app just drew, and the page is right — the note renders, the toast fires, the
+# list is correct.
+#
+# What is wrong is what got PERSISTED. persist() snapshots the list one line
+# before the new note joins it, so localStorage is permanently a note behind.
+# Nobody finds that until they reload, which for a driver means the next
+# morning.
+#
+# The IndexedDB check passes on the broken build, and that is the point: the
+# photo survived and the note it belonged to did not.
+
+app:
+  name: Field Notes
+  url: http://localhost:4178
+  command: node server.js
+
+provider:
+  type: fixture
+  path: ./fixtures/note.json
+
+personas:
+  field_driver:
+    device: mobile
+    patience: low
+    traits: ["standing at a loading dock"]
+
+scenarios:
+  save_a_note:
+    persona: field_driver
+    goal: >
+      Write a note about the delivery and save it so it survives losing signal.
+    checks:
+      # What the page says. Correct on the broken build — it is not lying, it
+      # simply cannot see the difference between rendered and saved.
+      - { type: transient, contains: "Saved offline" }
+      - { type: text, contains: "Delivered 3 pallets" }
+      # What is actually on the device. This is the only check that can tell.
+      - { type: storage, area: local, key: fieldnotes.notes, count: 1 }
+      # The attachment made it. On the broken build this passes while the note
+      # above does not, which is the failure exactly as a user would meet it.
+      - { type: storage, area: indexeddb, database: fieldnotes, store: attachments, count: 1 }
+
+runs: 1
+browser: { headless: true, actionTimeoutMs: 8000 }

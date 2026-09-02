@@ -18,6 +18,7 @@ import type {
   RunPlan,
   RunRecord,
   StepRecord,
+  StorageReadResult,
 } from "../src/core/types";
 import { resolvePersona } from "../src/core/worldgen";
 
@@ -67,6 +68,7 @@ interface MockDriverOpts {
   visibleText?: string;
   resolveTo?: string | undefined;
   actResult?: Partial<ActOutcome>;
+  storage?: StorageReadResult;
 }
 
 function makeMockDriver(opts: MockDriverOpts = {}): BrowserDriver & { clicked: AgentAction[] } {
@@ -113,6 +115,9 @@ function makeMockDriver(opts: MockDriverOpts = {}): BrowserDriver & { clicked: A
     },
     async contextGet() {
       return { status: 200, body: "[]" };
+    },
+    async readStorage() {
+      return opts.storage ?? { found: true, value: "[1]" };
     },
     async close() {},
   };
@@ -299,6 +304,31 @@ describe("replayRun", () => {
     const replayed = await replayRun(record, replayDeps(driver, tempDir()));
     expect(replayed.replayOutcome).toBe("DIVERGED");
     expect(replayed.divergence?.reason).toContain("different element");
+  });
+
+  // Grading a state assertion against state an earlier run left behind is not
+  // evidence, it is an accident. `http` has always demanded a reset hook; `db`
+  // counts server-side rows the same way and must demand it too.
+  it("refuses to grade a db state check without a resetHook", async () => {
+    const driver = makeMockDriver({ visibleText: "Upload received" });
+    const dbCheck = { type: "db", query: "select id from orders", count: 1 } as const;
+    const record = syntheticRecord([dbCheck], []);
+    const replayed = await replayRun(record, replayDeps(driver, tempDir()));
+    expect(replayed.replayOutcome).toBe("INCONCLUSIVE");
+    expect(replayed.divergence?.reason).toContain("resetHook is required");
+  });
+
+  // Browser storage is the exception, and not by concession: Playwright hands
+  // every run a fresh context, so localStorage and IndexedDB are already empty
+  // before the first action. Demanding a hook that no browser-state app can
+  // even provide would make exactly the apps this check exists for
+  // ungradeable.
+  it("grades a storage state check with no resetHook, because the context is already fresh", async () => {
+    const driver = makeMockDriver({ visibleText: "Upload received", storage: { found: true, value: "[1]" } });
+    const storageCheck = { type: "storage", area: "local", key: "orders", count: 1 } as const;
+    const record = syntheticRecord([storageCheck], [storageCheck]);
+    const replayed = await replayRun(record, replayDeps(driver, tempDir()));
+    expect(replayed.replayOutcome).toBe("FIXED");
   });
 
   it("NEVER_RNG refuses every draw (strict replay must not touch randomness)", () => {

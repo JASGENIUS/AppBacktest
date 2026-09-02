@@ -716,6 +716,83 @@ ${r.out.slice(-300)}`);
 });
 
 // ---------------------------------------------------------------------------
+group("Storage checks — the oracle for apps with no server to ask");
+
+const NOTES = "examples/storage-app/appbacktest.yaml";
+const NOTES_OUT = join(ROOT, "examples/storage-app/.backtests");
+
+check("a storage check catches a bug no page-level check can see", () => {
+  // Field Notes has no API and no database. persist() snapshots the list one
+  // line before the new note joins it, so what is on screen and what is on the
+  // device disagree — and only one of them is what the user has tomorrow.
+  const r = cli(["run", "--config", NOTES]);
+  assert(r.code === 1, `expected 1 failed run, got exit ${r.code}
+${r.out.slice(-400)}`);
+  const rep = latestReport(NOTES_OUT);
+  assert(rep.totals.discrepancies === 1, "a note that renders but never persists is a discrepancy");
+
+  const record = readJson(join(NOTES_OUT, "runs", rep.runs[0].runId, "record.json"));
+  const byKey = Object.fromEntries(
+    record.evaluation.checkResults.map((c) => [c.check.area ?? c.check.type, c]),
+  );
+  // The page-level checks PASSING is the point. The UI is not lying; it simply
+  // cannot tell rendered from saved.
+  assert(byKey.transient?.passed === true, "the toast must still fire");
+  assert(byKey.text?.passed === true, "the note must still be on screen");
+  assert(byKey.local?.passed === false, "the localStorage check must be the one that fails");
+  assert(byKey.local.actual === "[]", `localStorage should be empty, was ${byKey.local.actual}`);
+  return "toast fires · note on screen · localStorage empty";
+});
+
+check("IndexedDB is read live, and passes while the note beside it fails", () => {
+  // Same run: the attachment saved and the note did not. That asymmetry is the
+  // failure a driver actually meets, and it also proves the IndexedDB read
+  // path runs against a real browser rather than only against a stub.
+  const rep = latestReport(NOTES_OUT);
+  const record = readJson(join(NOTES_OUT, "runs", rep.runs[0].runId, "record.json"));
+  const idb = record.evaluation.checkResults.find((c) => c.check.area === "indexeddb");
+  assert(idb, "no indexeddb check in the record");
+  assert(idb.errored === false, `indexeddb read errored: ${idb.detail}`);
+  assert(idb.passed === true, "the attachment must have saved");
+  assert(/"noteId"/.test(idb.actual), `expected a real record back, got ${idb.actual}`);
+  return "attachment survived, note did not";
+});
+
+check("the same run passes once the two lines are in the right order", () => {
+  cliOk(["run", "--config", NOTES], 0, { FIXED: "1" });
+  const rep = latestReport(NOTES_OUT);
+  assert(rep.totals.passed === 1 && rep.totals.failed === 0, "fixed build must pass");
+  return "persist() after push -> screen and device agree";
+});
+
+check("reading a database that does not exist says so, and does not create it", () => {
+  // indexedDB.open(name) CREATES the database when it is absent, at version 1
+  // with no stores — and the app's own open(name, 1) would then skip its
+  // upgrade and never build its stores. Looking would have broken the app, so
+  // an unlisted database is never opened.
+  // The config has to live beside the example, because `command: node
+  // server.js` and the fixture path both resolve from the config's directory.
+  const base = readFileSync(join(ROOT, NOTES), "utf8");
+  const missing = base.replace("database: fieldnotes", "database: no_such_database");
+  assert(missing !== base, "test did not manage to point at a missing database");
+  const cfgPath = join(ROOT, "examples/storage-app/appbacktest.missingdb.yaml");
+  writeFileSync(cfgPath, missing);
+  try {
+    const r = cli(["run", "--config", cfgPath]);
+    assert(r.code !== 0, "a check against a missing database must not pass");
+    assert(/does not exist/i.test(r.out), `no explanation given:
+${r.out.slice(-400)}`);
+    // And the app still works afterwards: had the read created an empty
+    // version-1 database, the next run's own upgrade would be skipped and its
+    // attachment write would fail.
+    cliOk(["run", "--config", NOTES], 0, { FIXED: "1" });
+    return "errored with the reason, app unharmed";
+  } finally {
+    rmSync(cfgPath, { force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------------
 const passed = results.filter((r) => r.ok).length;

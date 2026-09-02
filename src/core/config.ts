@@ -111,6 +111,37 @@ const checkSchema = z.discriminatedUnion("type", [
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: (err as Error).message, path: ["query"] });
       }
     }),
+  z
+    .object({
+      type: z.literal("storage"),
+      area: z.enum(["local", "session", "indexeddb"]),
+      key: z.string().min(1).optional(),
+      database: z.string().min(1).optional(),
+      store: z.string().min(1).optional(),
+      path: z.string().min(1).optional(),
+      count: z.number().int().nonnegative().optional(),
+      equals: z.unknown().optional(),
+      exists: z.boolean().optional(),
+    })
+    .strict()
+    .refine((c) => c.count !== undefined || c.equals !== undefined || c.exists !== undefined, {
+      message: "storage check requires at least one of: count, equals, exists",
+    })
+    // `area` decides which fields are meaningful, and a field that does
+    // nothing is worse than a rejected one: it reads like an assertion and
+    // silently is not.
+    .superRefine((c, ctx) => {
+      const issue = (message: string, path: string) =>
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [path] });
+      if (c.area === "indexeddb") {
+        if (c.database === undefined) issue("indexeddb storage check requires `database` and `store`", "database");
+        if (c.store === undefined) issue("indexeddb storage check requires `database` and `store`", "store");
+      } else {
+        if (c.key === undefined) issue(`${c.area} storage check requires \`key\``, "key");
+        if (c.database !== undefined) issue("`database` applies to area: indexeddb only", "database");
+        if (c.store !== undefined) issue("`store` applies to area: indexeddb only", "store");
+      }
+    }),
 ]);
 
 const concurrentActorSchema = z

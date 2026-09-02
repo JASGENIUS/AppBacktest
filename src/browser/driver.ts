@@ -28,6 +28,8 @@ import type {
   ResilientLocator,
   StepErrorKind,
   RngLike,
+  StorageRead,
+  StorageReadResult,
   TransientEvent,
 } from "../core/types";
 import {
@@ -742,6 +744,75 @@ class PlaywrightDriver implements BrowserDriver {
     if (!this.context) throw new Error("driver not started");
     const res = await this.context.request.get(url, { timeout: 5000, failOnStatusCode: false });
     return { status: res.status(), body: await res.text() };
+  }
+
+  /**
+   * Read one key out of the page's own storage.
+   *
+   * There is deliberately no write counterpart, and the caller passes names
+   * rather than code: the snippets below are the only storage access this tool
+   * has, and neither of them can mutate anything. That is what makes "a
+   * storage check cannot disturb the app it is measuring" a property of the
+   * code instead of a claim.
+   *
+   * Failures are thrown, not returned — a page that refuses the read is a
+   * check that could not be evaluated, which is a different thing from a key
+   * that is not there.
+   */
+  async readStorage(req: StorageRead): Promise<StorageReadResult> {
+    const page = this.mustPage();
+    if (req.area !== "indexeddb") {
+      const store = req.area === "local" ? "localStorage" : "sessionStorage";
+      const raw = (await page.evaluate(
+        `(() => { const v = window.${store}.getItem(${JSON.stringify(req.key)}); ` +
+          `return v === null ? null : String(v); })()`,
+      )) as string | null;
+      return raw === null ? { found: false, value: undefined } : { found: true, value: raw };
+    }
+
+    // IndexedDB is callback-based and asynchronous, so the snippet resolves a
+    // promise Playwright awaits.
+    //
+    // The listing is not a nicety. `indexedDB.open(name)` CREATES the database
+    // when it is absent, at version 1 with no object stores — and the app's
+    // own `open(name, 1)` would then find a matching version, skip
+    // onupgradeneeded, and never create its stores. Looking would have broken
+    // the app. So a database we have not seen listed is never opened.
+    const result = (await page.evaluate(`(() => new Promise((resolve, reject) => {
+      const listed = indexedDB.databases ? indexedDB.databases() : Promise.resolve(null);
+      listed.then((dbs) => {
+      if (dbs && !dbs.some((d) => d.name === ${JSON.stringify(req.database)})) {
+        reject(new Error("database " + ${JSON.stringify(req.database)} + " does not exist"));
+        return;
+      }
+      const req = indexedDB.open(${JSON.stringify(req.database)});
+      req.onerror = () => reject(new Error("cannot open database " + ${JSON.stringify(req.database)}));
+      req.onsuccess = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(${JSON.stringify(req.store)})) {
+          db.close();
+          reject(new Error("object store " + ${JSON.stringify(req.store)} + " not found in database " + ${JSON.stringify(req.database)}));
+          return;
+        }
+        let out;
+        try {
+          out = db.transaction(${JSON.stringify(req.store)}, "readonly").objectStore(${JSON.stringify(req.store)});
+        } catch (err) {
+          db.close();
+          reject(err);
+          return;
+        }
+        const get = ${req.key === undefined ? "out.getAll()" : `out.get(${JSON.stringify(req.key)})`};
+        get.onerror = () => { db.close(); reject(new Error("read failed")); };
+        get.onsuccess = () => {
+          db.close();
+          const v = get.result;
+          resolve(v === undefined ? { found: false } : { found: true, value: v });
+        };
+      };
+      }, reject);
+    }))()`)) as { found: boolean; value?: unknown };
+    return { found: result.found, value: result.value };
   }
 
   async screenshot(absPath: string): Promise<void> {

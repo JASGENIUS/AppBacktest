@@ -76,9 +76,24 @@ const nameMatch = (a: string, b: string) => {
 const isElementAction = (kind: string) =>
   kind === "click" || kind === "type" || kind === "select" || kind === "upload";
 
+/**
+ * Whether grading this fixture requires the app to be reset first.
+ *
+ * A state assertion re-run against state an earlier run left behind is not
+ * evidence, it is an accident: "exactly one order exists" then passes or fails
+ * on history rather than on this replay. `http` and `db` both count
+ * SERVER-side state, which outlives the run, so both belong here.
+ *
+ * `storage` deliberately does not. Playwright hands every run a fresh browser
+ * context, so localStorage, sessionStorage and IndexedDB are already empty
+ * before the first action — the guarantee a reset hook exists to provide is
+ * structural there. Demanding one anyway would make exactly the browser-state
+ * apps this check was added for ungradeable, since no HTTP endpoint can clear
+ * a store that lives in the browser.
+ */
 function needsReset(record: RunRecord): boolean {
   return record.checks.some(
-    (c) => c.type === "http" && (c.count !== undefined || c.equals !== undefined),
+    (c) => (c.type === "http" || c.type === "db") && (c.count !== undefined || c.equals !== undefined),
   );
 }
 
