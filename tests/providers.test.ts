@@ -68,6 +68,8 @@ describe("parseAction", () => {
       { kind: "type", ref: "e2", text: "hello", pressEnter: true },
       { kind: "select", ref: "e3", value: "38419" },
       { kind: "upload", ref: "e4" },
+    { kind: "draw", ref: "e5" },
+      { kind: "draw", ref: "e5" },
       { kind: "press", key: "Escape" },
       { kind: "scroll", direction: "down" },
       { kind: "back" },
@@ -113,6 +115,7 @@ describe("actionJsonSchema", () => {
     { kind: "type", ref: "e2", text: "hello", pressEnter: false },
     { kind: "select", ref: "e3", value: "38419" },
     { kind: "upload", ref: "e4" },
+    { kind: "draw", ref: "e5" },
     { kind: "press", key: "ArrowDown" },
     { kind: "scroll", direction: "up" },
     { kind: "back" },
@@ -148,7 +151,7 @@ describe("actionJsonSchema", () => {
   });
 
   it("has one strict object branch per action kind", () => {
-    expect(branches).toHaveLength(11);
+    expect(branches).toHaveLength(12);
     for (const branch of branches) {
       expect(branch.type).toBe("object");
       expect(branch.additionalProperties).toBe(false);

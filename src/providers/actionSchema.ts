@@ -26,6 +26,9 @@ const actionSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ kind: z.literal("select"), ref: z.string(), value: z.string() }),
   z.strictObject({ kind: z.literal("upload"), ref: z.string() }),
+  // No coordinates: the stroke is derived from the run's seed, not authored by
+  // the model. See src/browser/strokes.ts.
+  z.strictObject({ kind: z.literal("draw"), ref: z.string() }),
   z.strictObject({ kind: z.literal("press"), key: z.enum(PRESSABLE_KEYS) }),
   z.strictObject({ kind: z.literal("scroll"), direction: z.enum(SCROLL_DIRECTIONS) }),
   z.strictObject({ kind: z.literal("back") }),
@@ -99,6 +102,12 @@ export const actionVariants: Array<Record<string, unknown>> = [
     {
       type: "object",
       properties: { kind: { const: "upload" }, ref: { type: "string" } },
+      required: ["kind", "ref"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: { kind: { const: "draw" }, ref: { type: "string" } },
       required: ["kind", "ref"],
       additionalProperties: false,
     },

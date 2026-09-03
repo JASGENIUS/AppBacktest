@@ -37,6 +37,10 @@ const PAGE = `<!doctype html><html><head><title>Driver smoke</title></head><body
     <div id="dlg" role="dialog" aria-modal="true" aria-label="A dialog" hidden style="position:fixed;inset:0;background:#fff">
       <button id="close-dlg" onclick="document.getElementById('dlg').hidden=true">Close dialog</button>
     </div>
+    <canvas id="sig-pad" width="400" height="160" aria-label="Signature capture area" role="img"
+            style="border:1px solid #333;touch-action:none"></canvas>
+    <span id="ink-out">points:0 strokes:0 oob:0</span>
+    <canvas id="chart" width="200" height="80" aria-hidden="true"></canvas>
     <div style="height:3000px"></div>
     <button id="below-fold">Below the fold</button>
   </main>
@@ -46,6 +50,32 @@ const PAGE = `<!doctype html><html><head><title>Driver smoke</title></head><body
     document.getElementById('pod-file').addEventListener('change', (e) => {
       document.getElementById('chosen').textContent = e.target.files[0] ? e.target.files[0].name : '';
     });
+    (function () {
+      const pad = document.getElementById('sig-pad');
+      const out = document.getElementById('ink-out');
+      let points = 0, strokes = 0, down = false;
+      window.__strokePoints = [];
+      const show = () => {
+        const oob = window.__strokePoints.filter(function (q) {
+          return q.x < 0 || q.y < 0 || q.x > pad.width || q.y > pad.height;
+        }).length;
+        out.textContent = 'points:' + points + ' strokes:' + strokes + ' oob:' + oob;
+      };
+      pad.addEventListener('pointerdown', (e) => {
+        down = true; strokes++; points++;
+        const r = pad.getBoundingClientRect();
+        window.__strokePoints.push({ x: e.clientX - r.left, y: e.clientY - r.top });
+        show();
+      });
+      pad.addEventListener('pointermove', (e) => {
+        if (!down) return;
+        points++;
+        const r = pad.getBoundingClientRect();
+        window.__strokePoints.push({ x: e.clientX - r.left, y: e.clientY - r.top });
+        show();
+      });
+      pad.addEventListener('pointerup', () => { down = false; show(); });
+    })();
   </script>
 </body></html>`;
 
@@ -102,6 +132,25 @@ describe("perception", () => {
     expect(p.elements.some((e) => e.role === "file")).toBe(false); // hidden input excluded
     expect(p.title).toBe("Driver smoke");
   });
+
+  it("surfaces a drawable canvas as role canvas, keeping its accessible name", () => {
+    // The pad carries role="img" for screen readers. For an agent choosing an
+    // action the TAG is the stronger signal — role="img" would say "there is a
+    // picture here" about the one element it is supposed to sign.
+    return driver.perceive().then((p) => {
+      const pad = p.elements.find((e) => e.name === "Signature capture area");
+      expect(pad, "the signature pad must be perceivable at all").toBeTruthy();
+      expect(pad!.role).toBe("canvas");
+    });
+  });
+
+  it("ignores a canvas hidden from the accessibility tree", async () => {
+    // A decorative chart is not something a user signs. aria-hidden is the
+    // author saying so, and it is the one signal available without guessing.
+    const p = await driver.perceive();
+    expect(p.elements.some((e) => e.role === "canvas" && !e.name)).toBe(false);
+    expect(p.elements.filter((e) => e.role === "canvas")).toHaveLength(1);
+  });
 });
 
 describe("act", () => {
@@ -113,6 +162,35 @@ describe("act", () => {
     expect(outcome.resolvedTarget).toMatchObject({ role: "button", name: "Count me" });
     expect(outcome.perturbations).toHaveLength(0);
     expect(await clicksShown()).toBe(1);
+  });
+
+  it("draw inks the pad with a real multi-point stroke", async () => {
+    const p = await driver.perceive();
+    const pad = p.elements.find((e) => e.name === "Signature capture area")!;
+    const outcome = await driver.act({ kind: "draw", ref: pad.ref }, { persona, rng });
+    expect(outcome.ok).toBe(true);
+    expect(outcome.resolvedTarget).toMatchObject({ role: "canvas", name: "Signature capture area" });
+
+    const text = await driver.visibleText();
+    const m = /points:(\d+) strokes:(\d+)/.exec(text);
+    expect(m, "the pad should have reported ink").toBeTruthy();
+    // A pad that ignores a two-point line is common; a real mark is required.
+    expect(Number(m![1])).toBeGreaterThanOrEqual(8);
+    expect(Number(m![2])).toBeGreaterThanOrEqual(1);
+  });
+
+  it("every drawn point lands inside the pad", async () => {
+    // A point outside the element is a pointer event delivered to whatever is
+    // behind it. On a real capture screen that is usually a button, so this is
+    // not a tidiness check — it is the difference between signing and clicking
+    // something nobody asked to click. The page counts them itself, because
+    // the driver deliberately exposes no general evaluate.
+    const p = await driver.perceive();
+    const pad = p.elements.find((e) => e.name === "Signature capture area")!;
+    await driver.act({ kind: "draw", ref: pad.ref }, { persona, rng });
+    const m = /oob:(\d+)/.exec(await driver.visibleText());
+    expect(m).toBeTruthy();
+    expect(Number(m![1])).toBe(0);
   });
 
   it("forced double_click dispatches both clicks in the same task", async () => {

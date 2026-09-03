@@ -35,6 +35,8 @@ function describeAction(action: AgentAction, targetName?: string): string {
       return `selected “${action.value}”${on}`;
     case "upload":
       return `attached a file${on}`;
+    case "draw":
+      return `signed${on || " the pad"}`;
     case "press":
       return `pressed ${action.key}`;
     case "scroll":

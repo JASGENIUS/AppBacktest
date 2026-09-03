@@ -56,6 +56,7 @@ const personaSchema = z
   .object({
     device: z.enum(["desktop", "mobile"]).optional(),
     patience: z.enum(["low", "normal", "high"]).optional(),
+    maxSteps: z.number().int().min(1).max(200).optional(),
     doubleClickChance: z.number().min(0).max(1).optional(),
     uploadSizeKB: z.number().int().positive().max(25000).optional(),
     readingTendency: z.number().min(0).max(1).optional(),

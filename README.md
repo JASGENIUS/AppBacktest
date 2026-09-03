@@ -548,6 +548,27 @@ npm run demo:storage             # broken build — only the storage check fails
 FIXED=1 npm run demo:storage     # the two lines in the right order
 ```
 
+## Signatures, and what the probe is allowed to invent
+
+A capture screen usually ends at a signature pad, and a `<canvas>` used to be a
+wall: not merely undrawable, but invisible — the probe could not tell it was
+being asked to sign at all, so the whole flow behind it was untestable.
+
+A named canvas is now perceived as role `canvas`, and there is one more action:
+
+```json
+{"kind":"draw","ref":"f0:e1"}
+```
+
+Note what is *not* in it. The model never sends coordinates. It decides THAT it
+should sign; the stroke itself is derived from the run's seed, so a replay
+redraws the identical mark and a signature is never the reason two runs differ.
+That split is the same one the whole tool is built on, applied to one action.
+
+An unnamed canvas is deliberately ignored. A chart or a background gives an
+agent nothing to act on, and every element offered is a step it has to spend
+considering.
+
 ## Layout defects nobody screenshotted
 
 Every action a probe takes is already photographed. The screenshots were
@@ -851,6 +872,7 @@ personas:                                     # reusable trait bundles
   hurried_operator:
     device: desktop                           # or mobile
     patience: low                             # low=12 / normal=20 / high=30 max steps
+    maxSteps: 70                              # optional; overrides the patience default
     doubleClickChance: 0.3                    # executor-level, seeded — a real human mistake
     uploadSizeKB: 2000
     traits: ["in a hurry", "not technical"]   # steer the agent's intent

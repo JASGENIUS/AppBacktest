@@ -10,7 +10,7 @@
  */
 
 import { chromium } from "playwright";
-import type { Browser, BrowserContext, Frame, Page } from "playwright";
+import type { Browser, BrowserContext, Frame, Locator, Page } from "playwright";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type {
@@ -43,6 +43,7 @@ import {
 import { LAYOUT_AUDIT_SOURCE } from "./layout";
 import type { LayoutIssue } from "./layout";
 import { generateUploadPng } from "./uploads";
+import { signatureStrokes } from "./strokes";
 import { Redactor } from "../core/redaction";
 import { Rng } from "../core/rng";
 import { DEFAULT_CHAOS, decideChaos, forcedDecisionFor } from "../chaos";
@@ -487,7 +488,8 @@ class PlaywrightDriver implements BrowserDriver {
         action.kind === "click" ||
         action.kind === "type" ||
         action.kind === "select" ||
-        action.kind === "upload"
+        action.kind === "upload" ||
+        action.kind === "draw"
       ) {
         let ref = action.ref;
         let stored = this.refMap.get(ref)?.desc;
@@ -552,6 +554,8 @@ class PlaywrightDriver implements BrowserDriver {
           } catch {
             await loc.selectOption({ label: action.value }, { timeout });
           }
+        } else if (action.kind === "draw") {
+          await this.drawOn(loc, timeout);
         } else {
           // upload: resolve the associated (usually hidden) file input.
           const foundInput = (await frame.evaluate(
@@ -662,6 +666,8 @@ class PlaywrightDriver implements BrowserDriver {
         return `choosing “${action.value}”${on}`;
       case "upload":
         return `attaching a file via${on}`;
+      case "draw":
+        return `signing${on}`;
       case "navigate":
         return `going to ${action.url}`;
       case "press":
@@ -676,6 +682,41 @@ class PlaywrightDriver implements BrowserDriver {
         return `done — ${action.outcome}: ${action.summary.slice(0, 70)}`;
       case "give_up":
         return `giving up — ${action.reason.slice(0, 70)}`;
+    }
+  }
+
+  /**
+   * Ink a pad with a seeded stroke.
+   *
+   * Pointer events rather than mouse events, because that is what a signature
+   * pad listens for — they cover finger, stylus and mouse in one path, and a
+   * pad written for `pointerdown` never sees a `mousedown`.
+   *
+   * The whole path is dispatched between one down and one up. A pad that
+   * commits on pointerup would otherwise record a row of separate dots, and a
+   * pad that requires movement would reject them.
+   */
+  private async drawOn(loc: Locator, timeout: number): Promise<void> {
+    const page = this.mustPage();
+    await loc.scrollIntoViewIfNeeded({ timeout });
+    const box = await loc.boundingBox({ timeout });
+    if (!box) throw new Error("the pad has no size on screen, so there is nowhere to sign");
+
+    // Forked by label, so adding a signature to a run cannot reshuffle the
+    // perturbation rolls for the same seed.
+    const strokes = signatureStrokes(this.chaosRng.fork(`draw:${this.actCount}`), {
+      width: box.width,
+      height: box.height,
+    });
+
+    for (const stroke of strokes) {
+      const first = stroke[0]!;
+      await page.mouse.move(box.x + first.x, box.y + first.y);
+      await page.mouse.down();
+      for (const p of stroke.slice(1)) {
+        await page.mouse.move(box.x + p.x, box.y + p.y);
+      }
+      await page.mouse.up();
     }
   }
 

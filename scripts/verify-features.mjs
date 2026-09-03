@@ -765,6 +765,30 @@ check("the same run passes once the two lines are in the right order", () => {
   return "persist() after push -> screen and device agree";
 });
 
+check("a probe can sign a canvas pad, and the signature reaches the device", () => {
+  // Canvas was a total blind spot: the pad was not merely undrawable, it was
+  // invisible to perception, so a probe could not know a signature was being
+  // asked for. This runs the fixture's `draw` decision against the real pad
+  // and then asserts the persisted note carries the signature — ink on screen
+  // that never reached storage would be the same class of bug this example
+  // exists to demonstrate.
+  cliOk(["run", "--config", NOTES], 0, { FIXED: "1" });
+  const rep = latestReport(NOTES_OUT);
+  const record = readJson(join(NOTES_OUT, "runs", rep.runs[0].runId, "record.json"));
+
+  const drew = record.steps.filter((s) => s.action.kind === "draw");
+  assert(drew.length === 1, `expected one draw step, got ${drew.length}`);
+  assert(drew[0].result.ok === true, `the draw failed: ${JSON.stringify(drew[0].result)}`);
+  assert(
+    drew[0].target?.role === "canvas",
+    `the pad should resolve as role canvas, got ${JSON.stringify(drew[0].target)}`,
+  );
+  const stored = record.evaluation.checkResults.find((c) => c.check.area === "local");
+  assert(stored?.passed === true, "the note must still persist on the fixed build");
+  assert(/"signed":true/.test(stored.actual), `the signature never reached storage: ${stored.actual}`);
+  return "pad perceived, inked, and the signature persisted";
+});
+
 check("reading a database that does not exist says so, and does not create it", () => {
   // indexedDB.open(name) CREATES the database when it is absent, at version 1
   // with no stores — and the app's own open(name, 1) would then skip its

@@ -17,6 +17,9 @@
   <p class="sub">Works offline. Notes are kept on this device until you get signal.</p>
   <label for="note">Note</label>
   <textarea id="note">Delivered 3 pallets to bay 4, dock supervisor signed.</textarea>
+  <label for="sig">Sign it</label>
+  <canvas id="sig" width="420" height="120" aria-label="Signature capture area"
+          style="border:1px solid #c9ced6;border-radius:6px;touch-action:none;display:block;max-width:100%"></canvas>
   <button id="save">Save note</button>
   <p id="status" role="status" aria-live="polite"></p>
   <ul id="list"></ul>
@@ -27,6 +30,7 @@ const DB_NAME = "fieldnotes";
 const STORE = "attachments";
 
 const noteEl = document.getElementById("note");
+const sig = document.getElementById("sig");
 const status = document.getElementById("status");
 const list = document.getElementById("list");
 
@@ -69,10 +73,34 @@ async function attach(noteId){
   db.close();
 }
 
+// A signature pad, the ordinary way: pointer events, strokes kept as points.
+let signed = false;
+(function () {
+  const ctx = sig.getContext("2d");
+  let drawing = false;
+  ctx.strokeStyle = "#16181c";
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  sig.addEventListener("pointerdown", (e) => {
+    drawing = true;
+    const r = sig.getBoundingClientRect();
+    ctx.beginPath();
+    ctx.moveTo(e.clientX - r.left, e.clientY - r.top);
+  });
+  sig.addEventListener("pointermove", (e) => {
+    if (!drawing) return;
+    const r = sig.getBoundingClientRect();
+    ctx.lineTo(e.clientX - r.left, e.clientY - r.top);
+    ctx.stroke();
+    signed = true;
+  });
+  sig.addEventListener("pointerup", () => { drawing = false; });
+})();
+
 document.getElementById("save").addEventListener("click", async () => {
   const text = noteEl.value.trim();
   if (!text) { status.textContent = "Write something first"; return; }
-  const note = { id: String(Date.now()), text };
+  const note = { id: String(Date.now()), text, signed };
 
   if (FIXED) {
     notes.push(note);

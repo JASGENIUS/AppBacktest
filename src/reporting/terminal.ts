@@ -27,6 +27,8 @@ function describeAction(action: AgentAction): string {
       return `select "${action.value}" in ${action.ref}`;
     case "upload":
       return `upload via ${action.ref}`;
+    case "draw":
+      return `sign on ${action.ref}`;
     case "press":
       return `press ${action.key}`;
     case "scroll":

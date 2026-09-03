@@ -63,8 +63,19 @@ export type PatienceLevel = "low" | "normal" | "high";
 
 export interface PersonaConfig {
   device?: DeviceKind;
-  /** low=12 / normal=20 / high=30 max steps. */
+  /** low=12 / normal=20 / high=30 max steps, unless maxSteps overrides it. */
   patience?: PatienceLevel;
+  /**
+   * Explicit step budget, overriding the patience default.
+   *
+   * Patience is how readily someone gives up; depth is how many screens the
+   * app makes them cross. Deriving one from the other is a good default and a
+   * bad law — a deep capture flow can need 40 steps, and "impatient driver at
+   * a gate" is still exactly the right persona for it. Without this the only
+   * way to finish such a flow is to claim the user was patient, which puts a
+   * lie in the persona to work around a budget.
+   */
+  maxSteps?: number;
   /** Probability [0,1] the executor dispatches a click twice (same-task double dispatch). */
   doubleClickChance?: number;
   /** Size of generated upload files in KB. */
@@ -456,6 +467,19 @@ export type AgentAction =
   | { kind: "type"; ref: string; text: string; pressEnter?: boolean }
   | { kind: "select"; ref: string; value: string }
   | { kind: "upload"; ref: string }
+  | {
+      /**
+       * Ink a signature pad or other drawable canvas.
+       *
+       * The stroke itself is NOT carried here: it is derived from the run's
+       * seed by src/browser/strokes.ts. The agent decides that it should sign;
+       * deterministic code decides what the mark is. An LLM emitting
+       * coordinates would draw worse, cost more, and put a hundred floats of
+       * unreproducible noise into every RunRecord.
+       */
+      kind: "draw";
+      ref: string;
+    }
   | { kind: "press"; key: PressableKey }
   | { kind: "scroll"; direction: "up" | "down" }
   | { kind: "back" }

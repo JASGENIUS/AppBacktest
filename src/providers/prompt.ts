@@ -28,6 +28,8 @@ export function describeAction(action: AgentAction): string {
       return `select ${action.ref} = ${action.value}`;
     case "upload":
       return `upload ${action.ref}`;
+    case "draw":
+      return `draw ${action.ref}`;
     case "press":
       return `press ${action.key}`;
     case "scroll":
@@ -135,6 +137,7 @@ export const ACTION_VOCABULARY = `Respond with exactly ONE JSON object and nothi
 {"kind":"type","ref":"f0:e1","text":"...","pressEnter":false}
 {"kind":"select","ref":"f0:e1","value":"..."}
 {"kind":"upload","ref":"f0:e1"}              choose a file via that element
+{"kind":"draw","ref":"f0:e1"}                sign / draw on a "canvas" element
 {"kind":"press","key":"Escape"}              keys: Escape, Enter, Tab, ArrowDown, ArrowUp
 {"kind":"scroll","direction":"down"}         or "up"
 {"kind":"back"}

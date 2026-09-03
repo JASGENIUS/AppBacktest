@@ -54,6 +54,7 @@ function reproduction(record: RunRecord): string[] {
     else if (a.kind === "type") trail.push(`${who}Type “${a.text.slice(0, 30)}”${name ? ` into${name}` : ""}`);
     else if (a.kind === "select") trail.push(`${who}Select “${a.value}”${name}`);
     else if (a.kind === "upload") trail.push(`${who}Attach a file${name}`);
+    else if (a.kind === "draw") trail.push(`${who}Sign${name || " the pad"}`);
     else if (a.kind === "press") trail.push(`${who}Press ${a.key}`);
     else if (a.kind === "scroll") trail.push(`${who}Scroll ${a.direction}`);
   }

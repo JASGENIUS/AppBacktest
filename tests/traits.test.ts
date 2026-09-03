@@ -101,3 +101,23 @@ describe("resolvePersona defaults", () => {
     expect(resolvePersona({ errorRecovery: -2 }).errorRecovery).toBe(0);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Step budget
+// ---------------------------------------------------------------------------
+
+describe("persona.maxSteps", () => {
+  it("still derives from patience when it is not given", () => {
+    expect(resolvePersona({ patience: "low" }).maxSteps).toBe(12);
+    expect(resolvePersona({ patience: "normal" }).maxSteps).toBe(20);
+    expect(resolvePersona({ patience: "high" }).maxSteps).toBe(30);
+  });
+
+  it("takes an explicit value over the patience default", () => {
+    // Patience is how readily someone gives up; depth is how many screens the
+    // app makes them cross. Wayfield's capture flow needs more than 30 steps
+    // and an impatient driver is still the right persona for it, so the two
+    // have to be separable.
+    expect(resolvePersona({ patience: "low", maxSteps: 60 }).maxSteps).toBe(60);
+  });
+});

@@ -24,7 +24,7 @@ export function resolvePersona(p: PersonaConfig | undefined): ResolvedPersona {
   return {
     device: p?.device ?? "desktop",
     patience,
-    maxSteps: MAX_STEPS[patience],
+    maxSteps: p?.maxSteps ?? MAX_STEPS[patience],
     doubleClickChance: p?.doubleClickChance ?? 0,
     uploadSizeKB: p?.uploadSizeKB ?? 200,
     // Default 1: reads everything, recovers from anything. A persona nobody

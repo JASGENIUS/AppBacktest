@@ -17,6 +17,12 @@
 const HELPERS_SOURCE = `
   const __norm = (s) => (s || "").replace(/\\s+/g, " ").trim();
   const __roleOf = (el) => {
+    // Before the author's role, on purpose. A signature pad is routinely
+    // marked role="img" for screen readers, which is right for a reader and
+    // useless for an agent choosing an action: it would say "there is a
+    // picture here" about the one element the probe is meant to sign. For
+    // deciding what CAN BE DONE, the tag is the stronger signal.
+    if (el.tagName.toLowerCase() === "canvas") return "canvas";
     const r = el.getAttribute && el.getAttribute("role");
     if (r) return r;
     const t = el.tagName.toLowerCase();
@@ -69,7 +75,7 @@ const HELPERS_SOURCE = `
 
 export const WALKER_SOURCE = `((framePrefix) => {
   ${HELPERS_SOURCE}
-  const CAND = 'a[href],button,input,select,textarea,summary,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="checkbox"],[onclick],[contenteditable="true"]';
+  const CAND = 'a[href],button,input,select,textarea,summary,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="checkbox"],[onclick],[contenteditable="true"],canvas';
   // Clear tags from the previous walk. Without this an element keeps a ref it
   // no longer owns, two nodes can share one ref, and a lookup silently
   // resolves to the wrong element.
@@ -101,7 +107,13 @@ export const WALKER_SOURCE = `((framePrefix) => {
   };
   const vis = uniq.filter(visible);
 
-  const infos = vis.map((el) => ({ el, role: __roleOf(el), name: __nameOf(el, el.ownerDocument || document) }));
+  const infos = vis
+    .map((el) => ({ el, role: __roleOf(el), name: __nameOf(el, el.ownerDocument || document) }))
+    // A canvas is perceivable so a probe can sign on it. A canvas with no
+    // accessible name is a chart, a background or a decoration — there is
+    // nothing to tell an agent about it, and every element offered is a
+    // choice it has to spend a step considering. Named pads only.
+    .filter((i) => i.role !== "canvas" || (!!i.name && i.el.getAttribute("aria-hidden") !== "true"));
   const counts = {};
   for (const i of infos) {
     const key = i.role + "|" + i.name;
