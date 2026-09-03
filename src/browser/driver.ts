@@ -9,7 +9,7 @@
  * the wrong thing (a silent harness misclick would poison discrepancy data).
  */
 
-import { chromium } from "playwright";
+import { chromium, firefox, webkit } from "playwright";
 import type { Browser, BrowserContext, Frame, Locator, Page } from "playwright";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -140,7 +140,11 @@ class PlaywrightDriver implements BrowserDriver {
       generateUploadPng(this.opts.uploadSeed, this.opts.uploadSizeKB),
     );
 
-    this.browser = await chromium.launch({
+    // Three real implementations, not a flag. A finding is only ever quoted
+    // against the engine it was observed in.
+    const engines = { chromium, firefox, webkit };
+    const launcher = engines[this.opts.engine ?? "chromium"];
+    this.browser = await launcher.launch({
       headless: this.opts.headless,
       ...(this.opts.watch ? { slowMo: WATCH_SLOW_MO_MS } : {}),
     });

@@ -46,6 +46,20 @@ const providerSchema = z.discriminatedUnion("type", [
     .strict(),
   z
     .object({
+      // Thin sugar over openai_compatible: OpenAI speaks the same protocol, so
+      // this is defaults rather than a second client. A parallel implementation
+      // would double the surface that has to keep parsing a model JSON out of
+      // prose, which is the part that actually goes wrong.
+      type: z.literal("openai"),
+      model: z.string().min(1),
+      baseUrl: z.string().url().default("https://api.openai.com/v1"),
+      apiKeyEnv: z.string().min(1).default("OPENAI_API_KEY"),
+      temperature: z.number().min(0).max(2).optional(),
+      maxTokens: z.number().int().positive().max(32000).optional(),
+    })
+    .strict(),
+  z
+    .object({
       type: z.literal("fixture"),
       path: z.string().min(1),
     })
@@ -270,6 +284,7 @@ const replaySchema = z
 
 const browserSchema = z
   .object({
+    engine: z.enum(["chromium", "firefox", "webkit"]).optional(),
     headless: z.boolean().default(true),
     actionTimeoutMs: z.number().int().positive().default(8000),
     // Usually set by the CLI's --watch flag rather than written in config.

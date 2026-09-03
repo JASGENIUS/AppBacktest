@@ -144,6 +144,7 @@ export async function replayRun(record: RunRecord, deps: ReplayDeps): Promise<Ru
     driver = deps.makeDriver({
       appUrl: config.app.url,
       headless: config.browser.headless,
+      ...(config.browser.engine ? { engine: config.browser.engine } : {}),
       device: record.world.persona.device,
       actionTimeoutMs: config.browser.actionTimeoutMs,
       workDir: runDirAbs,

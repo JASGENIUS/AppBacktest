@@ -169,6 +169,7 @@ async function executeConcurrentRun(
     driver: deps.makeDriver({
       appUrl: config.app.url,
       headless: config.browser.headless,
+      ...(config.browser.engine ? { engine: config.browser.engine } : {}),
       device: actor.persona.device,
       actionTimeoutMs: config.browser.actionTimeoutMs,
       workDir: join(runDirAbs, `actor-${actor.name}`),
@@ -449,6 +450,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunRecor
         : {}),
     },
     app: { name: config.app.name, url: config.app.url },
+    ...(config.browser.engine ? { engine: config.browser.engine } : {}),
     configHash: deps.configHashValue,
     checks: plan.checks,
     ...(plan.invariants ? { invariants: plan.invariants } : {}),
@@ -497,6 +499,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunRecor
   const driver = deps.makeDriver({
     appUrl: config.app.url,
     headless: config.browser.headless,
+    ...(config.browser.engine ? { engine: config.browser.engine } : {}),
     device: plan.persona.device,
     actionTimeoutMs: config.browser.actionTimeoutMs,
     ...(config.browser.watch ? { watch: true, goal: plan.goal } : {}),

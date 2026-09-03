@@ -19,6 +19,15 @@ export function createProvider(cfg: ProviderConfig): AgentProvider {
         temperature: cfg.temperature,
         maxTokens: cfg.maxTokens,
       });
+    case "openai":
+      // Same client, different defaults. See config.ts for why.
+      return new OpenAiCompatibleProvider({
+        baseUrl: cfg.baseUrl,
+        model: cfg.model,
+        apiKeyEnv: cfg.apiKeyEnv,
+        temperature: cfg.temperature,
+        maxTokens: cfg.maxTokens,
+      });
     case "fixture":
       return new FixtureProvider(cfg.path);
   }

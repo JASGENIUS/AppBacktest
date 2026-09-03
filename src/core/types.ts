@@ -59,6 +59,17 @@ export interface RngLike {
 // ---------------------------------------------------------------------------
 
 export type DeviceKind = "desktop" | "mobile";
+
+/**
+ * Which browser engine drives the run.
+ *
+ * Not cosmetic: these are three different implementations, and the parts of
+ * this tool that reach into the page meet real differences —
+ * `indexedDB.databases()` does not exist in Firefox, and pointer synthesis and
+ * canvas tainting rules vary. A run records its engine so a finding is never
+ * quoted against a browser it was not observed in.
+ */
+export type BrowserEngine = "chromium" | "firefox" | "webkit";
 export type PatienceLevel = "low" | "normal" | "high";
 
 export interface PersonaConfig {
@@ -294,6 +305,20 @@ export type ProviderConfig =
     }
   | {
       /**
+       * OpenAI itself. Thin sugar over openai_compatible — same protocol, same
+       * client, different defaults (api.openai.com/v1 and OPENAI_API_KEY), so
+       * a config needs only a model. Both defaults are overridable for a
+       * gateway or proxy.
+       */
+      type: "openai";
+      model: string;
+      baseUrl: string;
+      apiKeyEnv: string;
+      temperature?: number;
+      maxTokens?: number;
+    }
+  | {
+      /**
        * Any /v1/chat/completions endpoint: NVIDIA NIM, OpenAI, Ollama, vLLM.
        * Prompted vocabulary + hardened JSON extraction; zod is still the gate.
        */
@@ -312,6 +337,8 @@ export type ProviderConfig =
     };
 
 export interface BrowserConfig {
+  /** chromium (default), firefox or webkit. */
+  engine?: BrowserEngine;
   headless: boolean;
   /** Per-action timeout in ms. */
   actionTimeoutMs: number;
@@ -776,6 +803,8 @@ export interface RunRecord {
   world: { persona: ResolvedPersona };
   provider: { type: string; model?: string; usage?: ProviderUsage };
   app: { name: string; url: string };
+  /** The engine this ran in. A finding belongs to the browser it was seen in. */
+  engine?: BrowserEngine;
   /** sha256 of normalized config+checks — tamper-EVIDENCE (see DESIGN.md §trust). */
   configHash: string;
   /** The checks, frozen verbatim (promoted fixtures grade against THESE). */
@@ -1009,6 +1038,8 @@ export interface DriverOptions {
   appUrl: string;
   headless: boolean;
   device: DeviceKind;
+  /** Browser engine. Defaults to chromium. */
+  engine?: BrowserEngine;
   actionTimeoutMs: number;
   /**
    * Watch mode: slow the run down and draw a cursor + HUD so a human can see
