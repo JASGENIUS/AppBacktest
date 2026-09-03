@@ -37,6 +37,12 @@ const PAGE = `<!doctype html><html><head><title>Engines</title></head><body>
       .innerHTML = '<button>Sealed action</button>';
     localStorage.setItem('engine-probe', JSON.stringify({ ok: 1 }));
     document.getElementById('ua').textContent = 'UA=' + navigator.userAgent;
+    // Every current engine has indexedDB.databases(), so the primary guard is
+    // never exercised on its fallback. ?nodatabases removes it, which is what
+    // an older browser looks like — the guarantee has to survive that.
+    if (location.search.indexOf('nodatabases') !== -1) {
+      delete IDBFactory.prototype.databases;
+    }
   </script>
 </body></html>`;
 
@@ -119,6 +125,77 @@ describe.each(ENGINES)("engine: %s", (engine) => {
         const read = await driver.readStorage({ area: "local", key: "engine-probe" });
         expect(read.found).toBe(true);
         expect(JSON.parse(String(read.value))).toEqual({ ok: 1 });
+      } finally {
+        await driver.close();
+      }
+    },
+    120_000,
+  );
+
+  run(
+    "reading a database that does not exist errors, and does not create it",
+    async () => {
+      // The guarantee: looking must not change what is being looked at.
+      // indexedDB.open(name) CREATES the database when it is absent, at version
+      // 1 with no object stores — and the app's own open(name, 1) would then
+      // match that version, skip onupgradeneeded, and never build its stores.
+      //
+      // This has to hold on every engine. Firefox has no indexedDB.databases(),
+      // so a guard written against that API silently stops guarding here.
+      const driver = createDriver({
+        appUrl: baseUrl,
+        headless: true,
+        device: "desktop",
+        actionTimeoutMs: 15000,
+        workDir: join(workDir, `${engine}-idb`),
+        uploadSizeKB: 10,
+        uploadSeed: engine,
+        engine,
+      });
+      await driver.start();
+      try {
+        const req = { area: "indexeddb", database: "never_created", store: "things" } as const;
+        await expect(driver.readStorage(req)).rejects.toThrow(/does not exist/i);
+
+        // The proof, using nothing but the public surface: ask again. A read
+        // that created the database on the way past would find it present the
+        // second time and fail differently — "object store not found" instead
+        // of "does not exist".
+        await expect(
+          driver.readStorage(req),
+          "the read created the database it was only meant to look at",
+        ).rejects.toThrow(/does not exist/i);
+      } finally {
+        await driver.close();
+      }
+    },
+    120_000,
+  );
+
+  run(
+    "still refuses to create it when indexedDB.databases() is unavailable",
+    async () => {
+      // The fallback path. Every current engine ships databases(), so without
+      // taking it away the fallback is never executed and its correctness is
+      // an assumption rather than a fact.
+      const driver = createDriver({
+        appUrl: `${baseUrl}/?nodatabases`,
+        headless: true,
+        device: "desktop",
+        actionTimeoutMs: 15000,
+        workDir: join(workDir, `${engine}-nodb`),
+        uploadSizeKB: 10,
+        uploadSeed: engine,
+        engine,
+      });
+      await driver.start();
+      try {
+        const req = { area: "indexeddb", database: "also_never_created", store: "things" } as const;
+        await expect(driver.readStorage(req)).rejects.toThrow(/does not exist/i);
+        await expect(
+          driver.readStorage(req),
+          "the fallback created the database it was only meant to look at",
+        ).rejects.toThrow(/does not exist/i);
       } finally {
         await driver.close();
       }

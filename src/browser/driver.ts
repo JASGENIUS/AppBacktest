@@ -895,7 +895,19 @@ class PlaywrightDriver implements BrowserDriver {
         return;
       }
       const req = indexedDB.open(${JSON.stringify(req.database)});
-      req.onerror = () => reject(new Error("cannot open database " + ${JSON.stringify(req.database)}));
+      // Belt and braces, and the only guarantee that does not depend on
+      // databases() being available: onupgradeneeded fires ONLY for a database
+      // that was not already there, so this is the moment we learn the read
+      // would have created one. Aborting the version-change transaction undoes
+      // it — the open then fails, and nothing was left behind.
+      var absent = false;
+      req.onupgradeneeded = (ev) => {
+        absent = true;
+        try { ev.target.transaction.abort(); } catch (e) {}
+      };
+      req.onerror = () => reject(new Error(absent
+        ? "database " + ${JSON.stringify(req.database)} + " does not exist"
+        : "cannot open database " + ${JSON.stringify(req.database)}));
       req.onsuccess = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains(${JSON.stringify(req.store)})) {

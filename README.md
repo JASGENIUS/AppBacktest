@@ -965,10 +965,7 @@ browser: { headless: true, actionTimeoutMs: 8000, engine: chromium }
 
 `engine` is `chromium` (default), `firefox` or `webkit`. The other two need
 `npx playwright install firefox webkit` once. The engine is recorded in every
-run, so a finding is never quoted against a browser it was not seen in. One
-caveat: Firefox has no `indexedDB.databases()`, which is what stops an
-IndexedDB check from creating the database it is looking for — prefer Chromium
-for those.
+run, so a finding is never quoted against a browser it was not seen in.
 
 Check types: `url` / `text` / `no_text` / `transient` / `element` /
 `no_element` (role + accessible name) / `http` (GET through the browser
