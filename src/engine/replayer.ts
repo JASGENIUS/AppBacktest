@@ -74,7 +74,12 @@ const nameMatch = (a: string, b: string) => {
 };
 
 const isElementAction = (kind: string) =>
-  kind === "click" || kind === "type" || kind === "select" || kind === "upload" || kind === "draw";
+  kind === "click" ||
+  kind === "type" ||
+  kind === "select" ||
+  kind === "upload" ||
+  kind === "draw" ||
+  kind === "drag";
 
 /**
  * Whether grading this fixture requires the app to be reset first.

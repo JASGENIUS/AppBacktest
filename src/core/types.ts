@@ -432,6 +432,17 @@ export interface PerceivedElement {
   /** Another element covers this one's center point (e.g. a modal is open). */
   occluded?: boolean;
   /**
+   * For a canvas: whether anything at all has been painted on it.
+   *
+   * What is DRAWN cannot be judged deterministically, and an opinion about a
+   * picture is not evidence. Whether the app drew anything is measurable, and
+   * a chart that renders nothing where data should be is a real, common bug.
+   * Undefined for everything that is not a canvas, and false when the answer
+   * cannot be read (a cross-origin-tainted canvas throws) so a guess never
+   * becomes a finding.
+   */
+  blank?: boolean;
+  /**
    * Toggle state from aria-pressed / aria-selected / aria-checked (or a
    * checkbox's own checked). Without this, a chosen option is indistinguishable
    * from an unchosen one and agents re-click controls that already worked.
@@ -448,6 +459,14 @@ export interface PerceivedElement {
   nth: number;
 }
 
+/** A scroll container holding substantially more than it is showing. */
+export interface MoreContent {
+  /** Accessible name, or "the page". */
+  name: string;
+  /** scrollHeight / clientHeight — 3 means two thirds of it is out of sight. */
+  hiddenRatio: number;
+}
+
 export interface Perception {
   url: string;
   title: string;
@@ -457,6 +476,14 @@ export interface Perception {
   elements: PerceivedElement[];
   /** Set when a modal dialog is open (its accessible name). */
   modalOpen?: string;
+  /**
+   * Scroll containers holding substantially more than they are showing.
+   *
+   * The virtualised-list problem cannot be fixed by perceiving more elements —
+   * the other rows are not in the DOM to perceive. It can only be fixed by
+   * telling the agent they exist, so scrolling is worth a step.
+   */
+  moreContent?: MoreContent[];
   /**
    * Layout defects measured from DOM geometry on the main frame — overlapping
    * text, clipped text, sideways page overflow. Absent when the page is clean.
@@ -500,6 +527,22 @@ export type AgentAction =
        */
       kind: "draw";
       ref: string;
+    }
+  | {
+      /**
+       * Drag one element onto another — a card to a column, a file to a drop
+       * zone, a row to a new position.
+       *
+       * Two unrelated mechanisms hide behind the same gesture: the browser's
+       * own HTML5 protocol (`draggable`, dragstart/drop) and pointer-driven
+       * libraries (dnd-kit, SortableJS) that never touch it. The driver does
+       * both, because an implementation that handles one silently does nothing
+       * on the other — a green run that never dragged.
+       */
+      kind: "drag";
+      ref: string;
+      /** Where it lands. A ref from the SAME perception as `ref`. */
+      toRef: string;
     }
   | { kind: "press"; key: PressableKey }
   | { kind: "scroll"; direction: "up" | "down" }

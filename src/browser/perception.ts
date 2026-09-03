@@ -42,6 +42,24 @@ const HELPERS_SOURCE = `
     }
     return "button";
   };
+  // Non-transparent pixels, sampled. A full getImageData on a large canvas is
+  // slow and a cross-origin-tainted canvas throws outright; both mean "cannot
+  // tell", which is reported as not-blank so a guess never becomes a finding.
+  const __canvasBlank = (el) => {
+    try {
+      const ctx = el.getContext("2d");
+      if (!ctx) return false;
+      const w = Math.min(el.width, 300), h = Math.min(el.height, 300);
+      if (w === 0 || h === 0) return true;
+      const data = ctx.getImageData(0, 0, w, h).data;
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] !== 0) return false;
+      }
+      return true;
+    } catch (e) {
+      return false;
+    }
+  };
   const __nameOf = (el, doc) => {
     const al = el.getAttribute && el.getAttribute("aria-label");
     if (al && __norm(al)) return __norm(al);
@@ -75,7 +93,7 @@ const HELPERS_SOURCE = `
 
 export const WALKER_SOURCE = `((framePrefix) => {
   ${HELPERS_SOURCE}
-  const CAND = 'a[href],button,input,select,textarea,summary,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="checkbox"],[onclick],[contenteditable="true"],canvas';
+  const CAND = 'a[href],button,input,select,textarea,summary,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="checkbox"],[onclick],[contenteditable="true"],canvas,[draggable="true"],[ondrop],[role="list"],[role="listbox"]';
   // Clear tags from the previous walk. Without this an element keeps a ref it
   // no longer owns, two nodes can share one ref, and a lookup silently
   // resolves to the wrong element.
@@ -165,6 +183,13 @@ export const WALKER_SOURCE = `((framePrefix) => {
     if (el.tagName === "SELECT") {
       item.options = Array.from(el.options).slice(0, 20).map((o) => ({ value: o.value, label: __norm(o.label || o.text) }));
     }
+    // Whether a canvas has anything painted on it. What is DRAWN cannot be
+    // judged deterministically, and an opinion about a picture is not
+    // evidence — but "did this chart render at all" is measurable, and a
+    // blank chart where data should be is a real and common bug.
+    if (i.role === "canvas") {
+      item.blank = __canvasBlank(el);
+    }
     out.push(item);
   }
 
@@ -187,14 +212,67 @@ export const WALKER_SOURCE = `((framePrefix) => {
     modalOpen = __norm(dlg.getAttribute("aria-label") || (h && h.textContent) || dlg.textContent).slice(0, 80) || "dialog";
   }
 
+  // Scroll containers holding substantially more than they show.
+  //
+  // The virtualised-list problem cannot be solved by perceiving more elements:
+  // the other rows are not in the DOM to perceive. It can only be solved by
+  // SAYING SO, so the agent knows scrolling is worth a step.
+  const moreContent = [];
+  const scrollables = [document.scrollingElement].concat(
+    Array.from(document.querySelectorAll("*")).slice(0, 4000),
+  );
+  for (const el of scrollables) {
+    if (!el || !el.scrollHeight) continue;
+    const client = el.clientHeight || 0;
+    if (client < 40) continue;
+    const ratio = el.scrollHeight / client;
+    if (ratio < 1.5) continue;
+    if (el !== document.scrollingElement) {
+      let overflow = "";
+      try { overflow = getComputedStyle(el).overflowY; } catch (e) {}
+      if (overflow !== "auto" && overflow !== "scroll") continue;
+    }
+    const name =
+      el === document.scrollingElement
+        ? "the page"
+        : __nameOf(el, el.ownerDocument || document) || (el.id ? "#" + el.id : "a scrolling region");
+    moreContent.push({ name: name, hiddenRatio: Math.round(ratio * 10) / 10 });
+    if (moreContent.length >= 5) break;
+  }
+
   const mainEl = document.querySelector('main,[role="main"]');
   let digest = __norm((mainEl || document.body || {}).innerText || "");
   if (digest.length > 1500) digest = digest.slice(0, 1500) + " ...[truncated]";
 
-  return { url: location.href, title: document.title, textDigest: digest, modalOpen, elements: out };
+  return { url: location.href, title: document.title, textDigest: digest, modalOpen, moreContent, elements: out };
 })`;
 
 /** Act-time identity check: what is the tagged node NOW? null when gone. */
+/**
+ * Force every shadow root open, before the application's own scripts run.
+ *
+ * attachShadow({mode:"closed"}) leaves host.shadowRoot null forever, so a
+ * component built that way — and every control inside it — is not merely hard
+ * to reach, it is absent. No in-page walker can find it and neither can
+ * Playwright.
+ *
+ * This is the one place the tool deliberately changes the page it is
+ * measuring, and it is worth being plain about that: encapsulation is relaxed,
+ * nothing else. An app whose BEHAVIOUR depends on shadowRoot being null is
+ * the one case where this could matter, and that is vanishingly rare next to
+ * the alternative of never testing web components at all.
+ */
+export const OPEN_SHADOW_SOURCE = `(() => {
+  const orig = Element.prototype.attachShadow;
+  if (!orig || orig.__abtPatched) return;
+  const patched = function (init) {
+    const opts = Object.assign({}, init, { mode: "open" });
+    return orig.call(this, opts);
+  };
+  patched.__abtPatched = true;
+  Element.prototype.attachShadow = patched;
+})()`;
+
 export const IDENTITY_SOURCE = `((sel) => {
   ${HELPERS_SOURCE}
   const find = (root) => {

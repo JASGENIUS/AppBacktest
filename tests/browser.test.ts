@@ -41,15 +41,65 @@ const PAGE = `<!doctype html><html><head><title>Driver smoke</title></head><body
             style="border:1px solid #333;touch-action:none"></canvas>
     <span id="ink-out">points:0 strokes:0 oob:0</span>
     <canvas id="chart" width="200" height="80" aria-hidden="true"></canvas>
+    <div id="h5-src" draggable="true" aria-label="Load ticket 991">Load ticket 991</div>
+    <div id="h5-bin" role="list" aria-label="Assigned to Dana" style="height:40px;border:1px dashed #999">Assigned to Dana</div>
+    <span id="h5-out">html5:none</span>
+    <div id="pt-src" role="button" aria-label="Pallet A" style="touch-action:none">Pallet A</div>
+    <div id="pt-bin" role="list" aria-label="Bay 4" style="height:40px;border:1px dashed #999">Bay 4</div>
+    <span id="pt-out">pointer:none moves:0</span>
+    <div id="closed-host"></div>
+    <div id="rows" role="list" aria-label="Loads" style="height:60px;overflow-y:auto">
+      <div style="height:1200px">many rows</div>
+    </div>
+    <canvas id="blank-chart" width="200" height="80" aria-label="Revenue chart"></canvas>
     <div style="height:3000px"></div>
     <button id="below-fold">Below the fold</button>
   </main>
   <script>
+    // A CLOSED shadow root: host.shadowRoot stays null forever, so nothing
+    // running in the page after this point can reach inside it.
+    document.getElementById('closed-host').attachShadow({mode:'closed'})
+      .innerHTML = '<button id="closed-btn">Sealed action</button>';
     document.getElementById('shadow-host').attachShadow({mode:'open'})
       .innerHTML = '<button id="shadow-btn">Shadow action</button>';
     document.getElementById('pod-file').addEventListener('change', (e) => {
       document.getElementById('chosen').textContent = e.target.files[0] ? e.target.files[0].name : '';
     });
+    // HTML5 drag-and-drop: the browser's own protocol, dragstart/drop.
+    (function () {
+      const src = document.getElementById('h5-src');
+      const bin = document.getElementById('h5-bin');
+      const out = document.getElementById('h5-out');
+      src.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', 'ticket-991'));
+      bin.addEventListener('dragover', (e) => e.preventDefault());
+      bin.addEventListener('drop', (e) => {
+        e.preventDefault();
+        out.textContent = 'html5:' + e.dataTransfer.getData('text/plain');
+      });
+    })();
+    // Pointer-driven sortable, the way dnd-kit and friends do it: no HTML5
+    // protocol at all, just pointer events and a movement threshold.
+    (function () {
+      const src = document.getElementById('pt-src');
+      const bin = document.getElementById('pt-bin');
+      const out = document.getElementById('pt-out');
+      let down = false, moves = 0;
+      const show = (state) => { out.textContent = 'pointer:' + state + ' moves:' + moves; };
+      src.addEventListener('pointerdown', () => { down = true; moves = 0; show('none'); });
+      window.addEventListener('pointermove', (e) => {
+        if (!down) return;
+        moves++;
+        // A real library ignores a jump with no intermediate movement.
+        if (moves < 3) return;
+        const r = bin.getBoundingClientRect();
+        const over = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+        if (over) show('over-bay-4');
+      });
+      window.addEventListener('pointerup', () => {
+        if (down && /over-bay-4/.test(out.textContent)) show('dropped-in-bay-4');
+        down = false;
+      });
+    })();
     (function () {
       const pad = document.getElementById('sig-pad');
       const out = document.getElementById('ink-out');
@@ -133,6 +183,54 @@ describe("perception", () => {
     expect(p.title).toBe("Driver smoke");
   });
 
+  it("pierces a CLOSED shadow root, which the page itself cannot", async () => {
+    // attachShadow({mode:"closed"}) leaves host.shadowRoot null forever, so no
+    // in-page walker can reach inside — the component and everything in it is
+    // simply absent. The only way through is to force the mode open before the
+    // app's own script runs.
+    const p = await driver.perceive();
+    expect(p.elements.some((e) => e.name === "Sealed action")).toBe(true);
+  });
+
+  it("reports that a scroll container is holding much more than it shows", async () => {
+    // The virtualised-list problem: twenty rows of ten thousand exist in the
+    // DOM, and nothing tells the probe the other 9,980 are reachable. It
+    // cannot be solved by seeing more elements — only by saying so.
+    const p = await driver.perceive();
+    expect(p.moreContent?.some((m) => m.name === "Loads")).toBe(true);
+    const loads = p.moreContent!.find((m) => m.name === "Loads")!;
+    expect(loads.hiddenRatio).toBeGreaterThan(2);
+  });
+
+  it("knows a canvas is blank without claiming to know what a drawn one shows", async () => {
+    // The honest half of "read the canvas". What is PAINTED on a canvas cannot
+    // be judged deterministically, and an opinion about a picture is not
+    // evidence. Whether anything was painted at all is measurable, and a chart
+    // that renders nothing is a real and common bug.
+    const p = await driver.perceive();
+    const chart = p.elements.find((e) => e.name === "Revenue chart");
+    expect(chart?.blank).toBe(true);
+    // Only canvases carry the flag at all — a button is not blank or non-blank.
+    const button = p.elements.find((e) => e.name === "Count me");
+    expect(button?.blank).toBeUndefined();
+  });
+
+  it("reports a named canvas that painted nothing, and only that one", async () => {
+    // Tuned to under-report like every other visual rule. A decorative or
+    // unnamed canvas is not a defect, and a canvas whose pixels cannot be read
+    // means "cannot tell" — which is never reported as "blank".
+    const p = await driver.perceive();
+    const blanks = (p.layout ?? []).filter((i) => i.kind === "blank_canvas");
+    expect(blanks).toHaveLength(1);
+    expect(blanks[0]!.detail).toContain("Revenue chart");
+  });
+
+  it("does not report the decorative aria-hidden canvas as blank", async () => {
+    const p = await driver.perceive();
+    const blanks = (p.layout ?? []).filter((i) => i.kind === "blank_canvas");
+    expect(blanks.some((b) => /chart\b/i.test(b.detail) && !/Revenue/.test(b.detail))).toBe(false);
+  });
+
   it("surfaces a drawable canvas as role canvas, keeping its accessible name", () => {
     // The pad carries role="img" for screen readers. For an agent choosing an
     // action the TAG is the stronger signal — role="img" would say "there is a
@@ -149,7 +247,9 @@ describe("perception", () => {
     // author saying so, and it is the one signal available without guessing.
     const p = await driver.perceive();
     expect(p.elements.some((e) => e.role === "canvas" && !e.name)).toBe(false);
-    expect(p.elements.filter((e) => e.role === "canvas")).toHaveLength(1);
+    // Two NAMED canvases (the pad and the chart); the aria-hidden decorative
+    // one is excluded.
+    expect(p.elements.filter((e) => e.role === "canvas")).toHaveLength(2);
   });
 });
 
@@ -191,6 +291,50 @@ describe("act", () => {
     const m = /oob:(\d+)/.exec(await driver.visibleText());
     expect(m).toBeTruthy();
     expect(Number(m![1])).toBe(0);
+  });
+
+  it("drag moves a thing onto another thing, HTML5 protocol", async () => {
+    const p = await driver.perceive();
+    const src = p.elements.find((e) => e.name === "Load ticket 991")!;
+    const bin = p.elements.find((e) => e.name === "Assigned to Dana")!;
+    const outcome = await driver.act({ kind: "drag", ref: src.ref, toRef: bin.ref }, { persona, rng });
+    expect(outcome.ok).toBe(true);
+    expect(outcome.resolvedTarget).toMatchObject({ name: "Load ticket 991" });
+    expect(await driver.visibleText()).toContain("html5:ticket-991");
+  });
+
+  it("drag also works on a pointer-driven sortable, which uses no HTML5 protocol at all", async () => {
+    // dnd-kit, SortableJS and friends listen to pointer events and ignore a
+    // jump with no intermediate movement. An implementation that only speaks
+    // the HTML5 protocol silently does nothing on these, which is the worst
+    // possible failure: a green run that never dragged.
+    const p = await driver.perceive();
+    const src = p.elements.find((e) => e.name === "Pallet A")!;
+    const bin = p.elements.find((e) => e.name === "Bay 4")!;
+    const outcome = await driver.act({ kind: "drag", ref: src.ref, toRef: bin.ref }, { persona, rng });
+    expect(outcome.ok).toBe(true);
+    const text = await driver.visibleText();
+    expect(text).toContain("dropped-in-bay-4");
+    const moves = /moves:(\d+)/.exec(text);
+    expect(Number(moves![1])).toBeGreaterThanOrEqual(3);
+  });
+
+  it("drag fails cleanly when the destination is not from this perception", async () => {
+    const p = await driver.perceive();
+    const src = p.elements.find((e) => e.name === "Pallet A")!;
+    const outcome = await driver.act(
+      { kind: "drag", ref: src.ref, toRef: "f0:e9999" },
+      { persona, rng },
+    );
+    expect(outcome.ok).toBe(false);
+    expect(outcome.errorKind).toBe("not_found");
+  });
+
+  it("perceives an HTML5 draggable that is not otherwise interactive", async () => {
+    // A plain div with draggable="true" has no role, no href and no onclick,
+    // so nothing in the old candidate list would have found it.
+    const p = await driver.perceive();
+    expect(p.elements.some((e) => e.name === "Load ticket 991")).toBe(true);
   });
 
   it("forced double_click dispatches both clicks in the same task", async () => {

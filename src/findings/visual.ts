@@ -25,6 +25,11 @@ const SEVERITY: Record<LayoutIssue["kind"], FindingSeverity> = {
   page_overflow: "medium",
   offscreen_control: "high", // a control nobody can reach is a functional loss
   tiny_text: "low",
+  // A chart that drew nothing is usually a data or render failure, not a
+  // cosmetic one — but it is reported as a visual defect because that is what
+  // was measured: the canvas is empty. What SHOULD have been on it is not
+  // something this tool can know.
+  blank_canvas: "medium",
 };
 
 const TITLE: Record<LayoutIssue["kind"], string> = {
@@ -33,6 +38,7 @@ const TITLE: Record<LayoutIssue["kind"], string> = {
   page_overflow: "The page scrolls sideways",
   offscreen_control: "A control sits outside the visible page",
   tiny_text: "Text is too small to read comfortably",
+  blank_canvas: "A canvas rendered nothing at all",
 };
 
 const EXPECTED: Record<LayoutIssue["kind"], string> = {
@@ -41,6 +47,8 @@ const EXPECTED: Record<LayoutIssue["kind"], string> = {
   page_overflow: "A page should fit its viewport width without a horizontal scrollbar.",
   offscreen_control: "Every control should be reachable within the visible page.",
   tiny_text: "Body text below about 10px is unreadable for many people.",
+  blank_canvas:
+    "A canvas with an accessible name is there to show something. Nothing was painted on it.",
 };
 
 interface Group {

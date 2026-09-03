@@ -12,7 +12,13 @@
  */
 
 export interface LayoutIssue {
-  kind: "text_overlap" | "text_clipped" | "page_overflow" | "offscreen_control" | "tiny_text";
+  kind:
+    | "text_overlap"
+    | "text_clipped"
+    | "page_overflow"
+    | "offscreen_control"
+    | "tiny_text"
+    | "blank_canvas";
   /** What a person would say is wrong. */
   detail: string;
   /** Accessible name or text snippet of the element involved. */
@@ -34,6 +40,48 @@ export const LAYOUT_AUDIT_SOURCE = `(() => {
 
   const vw = window.innerWidth;
   const vh = window.innerHeight;
+
+  // --- A canvas that drew nothing ------------------------------------------
+  //
+  // The honest half of "read the canvas". What is PAINTED on one cannot be
+  // judged deterministically, and an opinion about a picture is not evidence.
+  // Whether the application painted ANYTHING is measurable, and a chart that
+  // renders nothing where data should be is a real and common failure.
+  //
+  // Named canvases only, and tuned to under-report like every other rule here:
+  // an unnamed canvas is decorative, a zero-sized one is not on screen, and a
+  // cross-origin-tainted one throws, which means "cannot tell" and is never
+  // reported as "blank".
+  for (const c of Array.from(document.querySelectorAll("canvas")).slice(0, 30)) {
+    if (OUR_UI(c)) continue;
+    if (c.getAttribute("aria-hidden") === "true") continue;
+    const label = (c.getAttribute("aria-label") || "").trim();
+    if (!label) continue;
+    const r = c.getBoundingClientRect();
+    if (r.width < 24 || r.height < 24) continue;
+    // A signature pad is an INPUT, and an empty one is its normal resting
+    // state, not a defect. The tell is touch-action: a surface that captures
+    // pointer gestures suppresses touch scrolling, and nothing else on a page
+    // has a reason to. Charts and other rendered output leave it alone.
+    try {
+      const ta = getComputedStyle(c).touchAction;
+      if (ta && ta !== "auto") continue;
+    } catch (e) {}
+    try {
+      const ctx = c.getContext("2d");
+      if (!ctx) continue;
+      const w = Math.min(c.width, 300), h = Math.min(c.height, 300);
+      if (w === 0 || h === 0) continue;
+      const data = ctx.getImageData(0, 0, w, h).data;
+      let painted = false;
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] !== 0) { painted = true; break; }
+      }
+      if (!painted) push("blank_canvas", '"' + label.slice(0, 40) + '" rendered nothing at all', label);
+    } catch (e) {
+      // Tainted or unreadable: cannot tell, so say nothing.
+    }
+  }
 
   const CLIPS = (o) => o === "hidden" || o === "clip" || o === "scroll" || o === "auto";
 

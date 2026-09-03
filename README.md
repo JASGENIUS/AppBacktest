@@ -606,6 +606,38 @@ this tool is built around — the interface says you cannot see this, the state
 says you can — and asserted against `db` it is a check the application cannot
 talk its way out of.
 
+## The things a probe used to be unable to see
+
+Four blind spots, each closed as far as it honestly can be.
+
+**Dragging.** `{"kind":"drag","ref":"...","toRef":"..."}` moves one element
+onto another. Two unrelated mechanisms hide behind that one gesture — the
+browser's own HTML5 protocol, and pointer-driven libraries like dnd-kit that
+never touch it — and the driver does both, because handling only one means
+silently doing nothing on half the apps that have drag at all. Drop zones are
+perceived too: a zone is usually not otherwise interactive, so `[ondrop]` and
+explicit list roles now count as elements.
+
+**Closed shadow roots.** `attachShadow({mode:"closed"})` leaves
+`host.shadowRoot` null forever, so the component and everything inside it is
+not hard to reach — it is absent. AppBacktest forces shadow roots open before
+the application's first script runs. This is the one place the tool
+deliberately changes the page it measures, and it is worth saying plainly:
+encapsulation is relaxed, nothing else.
+
+**Virtualised lists.** Twenty rows of ten thousand are in the DOM and the rest
+do not exist to be perceived. That cannot be fixed by seeing more; it can only
+be fixed by saying so, so the probe is now told when a container is showing a
+fraction of its content and scrolling is worth a step.
+
+**Canvas.** A named canvas is perceivable and signable. What is *painted* on
+one is still opaque, and deliberately so — judging a picture needs a vision
+model, and a model's opinion about an image cannot be reproduced, which is the
+one thing every finding here has to be. What can be measured is whether the app
+painted anything at all, and a chart that renders nothing where data should be
+is a real failure. Signature pads are excluded: an empty one is an input
+waiting for a user, not a defect.
+
 ## Layout defects nobody screenshotted
 
 Every action a probe takes is already photographed. The screenshots were

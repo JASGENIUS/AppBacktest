@@ -30,6 +30,8 @@ export function describeAction(action: AgentAction): string {
       return `upload ${action.ref}`;
     case "draw":
       return `draw ${action.ref}`;
+    case "drag":
+      return `drag ${action.ref} -> ${action.toRef}`;
     case "press":
       return `press ${action.key}`;
     case "scroll":
@@ -120,6 +122,11 @@ export function buildUserMessage(ctx: DecideContext): string {
   if (ctx.perception.modalOpen !== undefined) {
     lines.push(`modal open: ${ctx.perception.modalOpen}`);
   }
+  // Without this a virtualised list looks like a list of twenty things, and
+  // the probe concludes the row it wants does not exist.
+  for (const m of ctx.perception.moreContent ?? []) {
+    lines.push(`more below: ${m.name} is showing about 1/${Math.round(m.hiddenRatio)} of its content — scroll to see the rest`);
+  }
   lines.push(readAsMuchAs(ctx.perception.textDigest, ctx.persona.readingTendency ?? 1));
   lines.push("ELEMENTS:");
   for (const el of ctx.perception.elements) lines.push(elementLine(el));
@@ -138,6 +145,7 @@ export const ACTION_VOCABULARY = `Respond with exactly ONE JSON object and nothi
 {"kind":"select","ref":"f0:e1","value":"..."}
 {"kind":"upload","ref":"f0:e1"}              choose a file via that element
 {"kind":"draw","ref":"f0:e1"}                sign / draw on a "canvas" element
+{"kind":"drag","ref":"f0:e1","toRef":"f0:e2"}  drag the first element onto the second
 {"kind":"press","key":"Escape"}              keys: Escape, Enter, Tab, ArrowDown, ArrowUp
 {"kind":"scroll","direction":"down"}         or "up"
 {"kind":"back"}

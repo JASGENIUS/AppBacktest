@@ -25,6 +25,7 @@ import type {
   NetworkEntry,
   Perception,
   PerturbationEvent,
+  MoreContent,
   ResilientLocator,
   StepErrorKind,
   RngLike,
@@ -35,6 +36,7 @@ import type {
 import {
   FILE_INPUT_SOURCE,
   IDENTITY_SOURCE,
+  OPEN_SHADOW_SOURCE,
   TRANSIENT_OBSERVER_SOURCE,
   WALKER_SOURCE,
   WATCH_OVERLAY_SOURCE,
@@ -81,6 +83,7 @@ interface WalkedElement {
   occluded?: boolean;
   selected?: boolean;
   sensitive?: boolean;
+  blank?: boolean;
   options?: Array<{ value: string; label: string }>;
 }
 
@@ -89,6 +92,7 @@ interface WalkResult {
   title: string;
   textDigest: string;
   modalOpen?: string;
+  moreContent?: MoreContent[];
   elements: WalkedElement[];
 }
 
@@ -172,6 +176,9 @@ class PlaywrightDriver implements BrowserDriver {
         this.transientEventBuf.push({ text: safe, atMs: Date.now() });
       }
     });
+    // Before everything else: a closed shadow root cannot be opened after
+    // the fact, so this has to beat the application's first script.
+    await this.context.addInitScript(OPEN_SHADOW_SOURCE);
     await this.context.addInitScript(TRANSIENT_OBSERVER_SOURCE);
     // The goal flag must be set BEFORE the overlay script reads it — that is
     // what tells the overlay to draw the HUD and animate. Headless runs get
@@ -421,6 +428,7 @@ class PlaywrightDriver implements BrowserDriver {
           ...(el.occluded ? { occluded: true } : {}),
           ...(el.selected !== undefined ? { selected: el.selected } : {}),
           ...(el.sensitive ? { sensitive: true } : {}),
+          ...(el.blank !== undefined ? { blank: el.blank } : {}),
           ...(el.options ? { options: el.options } : {}),
         });
       }
@@ -441,6 +449,7 @@ class PlaywrightDriver implements BrowserDriver {
       title: main?.title ?? "",
       textDigest: main?.textDigest ?? "",
       ...(main?.modalOpen ? { modalOpen: main.modalOpen } : {}),
+      ...(main?.moreContent?.length ? { moreContent: main.moreContent } : {}),
       ...(layout.length > 0 ? { layout } : {}),
       elements,
     };
@@ -489,7 +498,8 @@ class PlaywrightDriver implements BrowserDriver {
         action.kind === "type" ||
         action.kind === "select" ||
         action.kind === "upload" ||
-        action.kind === "draw"
+        action.kind === "draw" ||
+        action.kind === "drag"
       ) {
         let ref = action.ref;
         let stored = this.refMap.get(ref)?.desc;
@@ -556,6 +566,17 @@ class PlaywrightDriver implements BrowserDriver {
           }
         } else if (action.kind === "draw") {
           await this.drawOn(loc, timeout);
+        } else if (action.kind === "drag") {
+          const destInfo = this.refMap.get(action.toRef);
+          if (!destInfo) {
+            return fail(
+              "not_found",
+              `unknown destination ref "${action.toRef}" — refs are only valid for the latest perception`,
+            );
+          }
+          const destFrame = this.frameForRef(action.toRef);
+          const destLoc = destFrame.locator(`[data-abt-ref="${action.toRef}"]`).first();
+          await this.dragBetween(loc, destLoc, timeout);
         } else {
           // upload: resolve the associated (usually hidden) file input.
           const foundInput = (await frame.evaluate(
@@ -668,6 +689,8 @@ class PlaywrightDriver implements BrowserDriver {
         return `attaching a file via${on}`;
       case "draw":
         return `signing${on}`;
+      case "drag":
+        return `dragging${on}`;
       case "navigate":
         return `going to ${action.url}`;
       case "press":
@@ -717,6 +740,47 @@ class PlaywrightDriver implements BrowserDriver {
         await page.mouse.move(box.x + p.x, box.y + p.y);
       }
       await page.mouse.up();
+    }
+  }
+
+  /**
+   * Drag one element onto another, covering both idioms.
+   *
+   * HTML5 drag-and-drop and pointer-driven libraries (dnd-kit, SortableJS) are
+   * unrelated mechanisms, and an implementation that speaks only one does
+   * nothing at all on the other — silently, which is the worst kind of nothing:
+   * the action reports ok and the run looks green.
+   *
+   * So: the manual pointer path first, with real intermediate movement,
+   * because those libraries impose a movement threshold and ignore a
+   * teleport. If the source declares `draggable`, Playwright's dragTo runs
+   * afterwards to drive the browser's own protocol, which manual mouse input
+   * does not trigger.
+   */
+  private async dragBetween(from: Locator, to: Locator, timeout: number): Promise<void> {
+    const page = this.mustPage();
+    await from.scrollIntoViewIfNeeded({ timeout });
+    const a = await from.boundingBox({ timeout });
+    const b = await to.boundingBox({ timeout });
+    if (!a || !b) throw new Error("one end of the drag has no size on screen");
+
+    const start = { x: a.x + a.width / 2, y: a.y + a.height / 2 };
+    const end = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    const STEPS = 8;
+    for (let i = 1; i <= STEPS; i++) {
+      const t = i / STEPS;
+      await page.mouse.move(start.x + (end.x - start.x) * t, start.y + (end.y - start.y) * t);
+    }
+    await page.mouse.up();
+
+    const isHtml5 = await from.evaluate((el) => el.getAttribute("draggable") === "true").catch(() => false);
+    if (isHtml5) {
+      // Chromium does not synthesise dragstart from injected mouse input, so
+      // the HTML5 protocol needs Playwright's own implementation of it.
+      await from.dragTo(to, { timeout }).catch(() => {});
     }
   }
 

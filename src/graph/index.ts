@@ -59,6 +59,7 @@ export function edgeLabel(action: AgentAction, targetName?: string): string {
     case "select":
     case "upload":
     case "draw":
+    case "drag":
       return `${action.kind}${target}`;
     case "navigate":
       return `navigate:${action.url}`;

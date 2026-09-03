@@ -37,6 +37,8 @@ function describeAction(action: AgentAction, targetName?: string): string {
       return `attached a file${on}`;
     case "draw":
       return `signed${on || " the pad"}`;
+    case "drag":
+      return `dragged${on || " an item"} somewhere else`;
     case "press":
       return `pressed ${action.key}`;
     case "scroll":
