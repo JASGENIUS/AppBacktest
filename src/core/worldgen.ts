@@ -83,7 +83,11 @@ export function generateWorld(config: AppBacktestConfig, seed: string): WorldPla
           return { personaKey, persona, goal: scenario.goal ?? "" };
         })();
 
-    for (let i = 0; i < config.runs; i++) {
+    // Per-scenario `runs` beats the top-level default: a checkout deserves more
+    // probes than an about page, and forcing one number on both means paying
+    // for the about page to find nothing.
+    const runCount = scenario.runs ?? config.runs;
+    for (let i = 0; i < runCount; i++) {
       const subSeed = `${seed}:${scenarioKey}:${i}`;
       runs.push({
         runId: newRunId(scenarioKey, subSeed),
@@ -93,6 +97,8 @@ export function generateWorld(config: AppBacktestConfig, seed: string): WorldPla
         goal: primary.goal,
         persona: primary.persona,
         checks: scenario.checks,
+        // Every run, every scenario — that is the whole point of the feature.
+        ...(config.invariants?.length ? { invariants: config.invariants } : {}),
         ...(isConcurrent ? { actors } : {}),
       });
     }

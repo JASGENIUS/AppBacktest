@@ -42,5 +42,15 @@ scenarios:
       # The database. Cannot be talked round.
       - { type: db, query: "select id from orders where ref = ?", params: ["ACME-1042"], count: 1 }
 
+# A rule about the whole application, not about placing an order.
+#
+# Nobody writing the checkout scenario would think to ask whether the orders
+# endpoint honours a stranger's ?owner= — and that is precisely why the bug
+# survives. An invariant is checked after EVERY run of EVERY scenario, so the
+# question gets asked on the flows nobody thought to point it at.
+invariants:
+  - name: a customer can never read another customer's orders
+    check: { type: http, url: "/api/orders?owner=globex", count: 0 }
+
 runs: 1
 browser: { headless: true, actionTimeoutMs: 8000 }

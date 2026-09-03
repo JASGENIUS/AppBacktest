@@ -675,7 +675,13 @@ ${r.out.slice(-400)}`);
   assert(rep.totals.discrepancies === 1, "a double write the app denies is a discrepancy");
 
   const record = readJson(join(LEDGER_OUT, "runs", results.runId, "record.json"));
-  const byType = Object.fromEntries(record.evaluation.checkResults.map((c) => [c.check.type, c]));
+  // Scenario checks only. Invariant results share the same check TYPES, so
+  // keying the whole list by type lets an invariant overwrite the scenario
+  // check it happens to match and the assertion below silently changes
+  // meaning.
+  const byType = Object.fromEntries(
+    record.evaluation.checkResults.filter((c) => !c.invariant).map((c) => [c.check.type, c]),
+  );
   // The http check PASSING is the point. If it ever fails, the demo has
   // stopped demonstrating anything.
   assert(byType.http?.passed === true, "the app's own API must still report success");
@@ -815,6 +821,93 @@ ${r.out.slice(-400)}`);
     rmSync(cfgPath, { force: true });
   }
 });
+
+// ---------------------------------------------------------------------------
+group("Invariants — rules nobody wrote into the scenario");
+
+check("an invariant catches an authorization leak the scenario never asked about", () => {
+  // The checkout scenario is about placing an order. Nobody writing it would
+  // think to ask whether /api/orders honours a stranger's ?owner= — which is
+  // exactly why that class of bug survives in real applications. The invariant
+  // asks on every run of every scenario, including the ones added later.
+  const r = cli(["run", "--config", LEDGER], LEDGER_ENV);
+  assert(r.code === 1, `expected 1 failed run, got exit ${r.code}`);
+  const rep = latestReport(LEDGER_OUT);
+  const record = readJson(join(LEDGER_OUT, "runs", rep.runs[0].runId, "record.json"));
+  const broken = record.evaluation.checkResults.find((c) => c.invariant);
+  assert(broken, "the invariant result was not recorded");
+  assert(broken.passed === false, "the invariant must fail on the vulnerable build");
+  assert(
+    /GLOBEX-7781/.test(broken.actual),
+    `the leak should show the other customer's order, got ${broken.actual}`,
+  );
+  // Reported as the RULE, not as a check shape — that is the whole difference
+  // between a finding somebody can act on and a line of evidence.
+  assert(/another customer/.test(broken.invariant), "the rule's name must survive into the record");
+  assert(/INVARIANT BROKEN/.test(r.out), "the terminal must name it as a broken rule");
+  return "?owner=globex handed over another customer's order";
+});
+
+check("the invariant passes once the endpoint stops trusting the parameter", () => {
+  cliOk(["run", "--config", LEDGER], 0, { ...LEDGER_ENV, FIXED: "1" });
+  const rep = latestReport(LEDGER_OUT);
+  assert(rep.totals.passed === 1 && rep.totals.failed === 0, "fixed build must pass");
+  return "a caller only ever sees their own";
+});
+
+check("an invariant is applied to every scenario, not just the one that failed", () => {
+  // The point of the feature: a rule written once gets asked on the flows
+  // nobody pointed it at. Two scenarios, one invariant, two invariant results.
+  const base = readFileSync(join(ROOT, LEDGER), "utf8");
+  const second = [
+    "  browse_only:",
+    "    persona: hurried_buyer",
+    '    goal: "Look at the orders page and do not place anything."',
+    "    checks:",
+    '      - { type: url, contains: "localhost" }',
+    "",
+  ].join("\n");
+  // Anchored on the invariants block, which sits between the scenarios map and
+  // the top-level keys. Replacing the top-level "runs: 1" instead put the new
+  // scenario outside the scenarios map, where YAML silently ignored it.
+  const twoScenarios = base.replace(
+    /^# A rule about the whole application/m,
+    `${second}# A rule about the whole application`,
+  );
+  assert(twoScenarios !== base, "failed to inject a second scenario");
+  const cfgPath = join(ROOT, "examples/ledger-app/appbacktest.twoscenarios.yaml");
+  writeFileSync(cfgPath, twoScenarios);
+  try {
+    cli(["run", "--config", cfgPath], { ...LEDGER_ENV, FIXED: "1" });
+    const rep = latestReport(LEDGER_OUT);
+    assert(rep.runs.length === 2, `expected 2 runs, got ${rep.runs.length}`);
+    for (const run of rep.runs) {
+      const rec = readJson(join(LEDGER_OUT, "runs", run.runId, "record.json"));
+      const inv = rec.evaluation.checkResults.filter((c) => c.invariant);
+      assert(inv.length === 1, `${run.scenarioKey} did not get the invariant`);
+    }
+    return "both scenarios were asked the same question";
+  } finally {
+    rmSync(cfgPath, { force: true });
+  }
+});
+
+check("a scenario can ask for more probes than the rest", () => {
+  const base = readFileSync(join(ROOT, LEDGER), "utf8");
+  const more = base.replace(/^    persona: hurried_buyer$/m, "    persona: hurried_buyer\n    runs: 3");
+  assert(more !== base, "failed to inject per-scenario runs");
+  const cfgPath = join(ROOT, "examples/ledger-app/appbacktest.threeruns.yaml");
+  writeFileSync(cfgPath, more);
+  try {
+    cli(["run", "--config", cfgPath], { ...LEDGER_ENV, FIXED: "1" });
+    const rep = latestReport(LEDGER_OUT);
+    assert(rep.runs.length === 3, `expected 3 runs from the scenario override, got ${rep.runs.length}`);
+    return "3 probes from one scenario, top-level runs still 1";
+  } finally {
+    rmSync(cfgPath, { force: true });
+  }
+});
+
 
 // ---------------------------------------------------------------------------
 // Summary

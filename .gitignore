@@ -31,3 +31,7 @@ examples/**/*.db
 
 # Internal engineering notes — local only, never published
 HANDOFF.md
+examples/**/appbacktest.twoscenarios.yaml
+examples/**/appbacktest.threeruns.yaml
+examples/**/appbacktest.twoscenarios.yaml
+examples/**/appbacktest.threeruns.yaml

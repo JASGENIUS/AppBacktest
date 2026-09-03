@@ -111,8 +111,14 @@ export function printRunEnd(record: RunRecord): void {
     );
   }
   for (const r of ev.checkResults.filter((c) => !c.passed)) {
-    const label = r.errored ? pc.magenta("check errored") : pc.red("check failed");
-    console.log(`    ${label} ${JSON.stringify(r.check)}`);
+    // A broken invariant is named as the rule it broke. "db count 0, got 3" is
+    // the evidence; "no customer can read another customer's orders" is the
+    // thing somebody has to go and fix.
+    const label = r.errored
+      ? pc.magenta(r.invariant ? "invariant errored" : "check errored")
+      : pc.red(r.invariant ? "INVARIANT BROKEN" : "check failed");
+    console.log(`    ${label} ${r.invariant ? pc.bold(r.invariant) : ""}`);
+    console.log(pc.dim(`      ${JSON.stringify(r.check)}`));
     if (r.actual !== undefined) console.log(pc.dim(`      actual: ${JSON.stringify(r.actual).slice(0, 200)}`));
     if (r.detail) console.log(pc.dim(`      ${r.detail.slice(0, 200)}`));
   }

@@ -343,7 +343,11 @@ async function executeConcurrentRun(
     const transients = steps.flatMap((s) => s.incidents.transientMessages);
     let checkResults;
     try {
-      checkResults = await runChecks(plan.checks, primary.driver, config.app.url, { transients, db: deps.db });
+      checkResults = await runChecks(plan.checks, primary.driver, config.app.url, {
+        transients,
+        db: deps.db,
+        ...(plan.invariants ? { invariants: plan.invariants } : {}),
+      });
     } catch (err) {
       checkResults = plan.checks.map((check) => ({
         check,
@@ -447,6 +451,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunRecor
     app: { name: config.app.name, url: config.app.url },
     configHash: deps.configHashValue,
     checks: plan.checks,
+    ...(plan.invariants ? { invariants: plan.invariants } : {}),
     startedAt,
   };
 
@@ -670,7 +675,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunRecor
     const transients = steps.flatMap((s) => s.incidents.transientMessages);
     let checkResults;
     try {
-      checkResults = await runChecks(plan.checks, driver, config.app.url, { transients, db: deps.db });
+      checkResults = await runChecks(plan.checks, driver, config.app.url, {
+        transients,
+        db: deps.db,
+        ...(plan.invariants ? { invariants: plan.invariants } : {}),
+      });
     } catch (err) {
       checkResults = plan.checks.map((check) => ({
         check,

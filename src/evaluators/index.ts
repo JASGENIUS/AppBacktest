@@ -5,6 +5,7 @@ import type {
   CheckResult,
   Evaluation,
   FailureKind,
+  InvariantConfig,
   Observation,
   RunEnding,
   StorageRead,
@@ -32,6 +33,12 @@ export interface RunChecksOptions {
   db?: DbHandle;
   /** Every toast/aria-live message captured during the run (for `transient` checks). */
   transients?: string[];
+  /**
+   * Always-on rules, evaluated after the scenario's own checks and tagged with
+   * the rule's name so a violation reports as the rule rather than as a check
+   * shape.
+   */
+  invariants?: InvariantConfig[];
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -529,8 +536,15 @@ export async function runChecks(
   const transients = opts.transients ?? [];
   if (settleMs > 0) await sleep(settleMs);
 
+  // Scenario checks first, then the always-on rules. Order is stable so a
+  // recorded run and its replay line up index for index.
+  const queue: Array<{ check: CheckConfig; invariant?: string }> = [
+    ...checks.map((check) => ({ check })),
+    ...(opts.invariants ?? []).map((inv) => ({ check: inv.check, invariant: inv.name })),
+  ];
+
   const results: CheckResult[] = [];
-  for (const check of checks) {
+  for (const { check, invariant } of queue) {
     let attempts = 1;
     let result = await evaluateOnce(check, driver, appUrl, transients, opts.db);
     // transient checks are pure trace data — re-polling cannot change them
@@ -539,7 +553,7 @@ export async function runChecks(
       result = await evaluateOnce(check, driver, appUrl, transients, opts.db);
       attempts += 1;
     }
-    results.push({ ...result, attempts });
+    results.push({ ...result, attempts, ...(invariant !== undefined ? { invariant } : {}) });
   }
   return results;
 }

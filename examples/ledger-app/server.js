@@ -18,13 +18,29 @@ const { DatabaseSync } = require("node:sqlite");
 
 const FIXED = process.env.FIXED === "1";
 const PORT = Number(process.env.PORT || 4177);
+/** Who the browser is. Real apps read this from a session; the demo has one user. */
+const SESSION_OWNER = "acme";
 const DB_PATH = process.env.LEDGER_DB || path.join(__dirname, "ledger.db");
 
 function createApp({ fixed = FIXED, dbPath = DB_PATH } = {}) {
   const app = express();
   const db = new DatabaseSync(dbPath);
-  db.exec("create table if not exists orders (id integer primary key, ref text, total text)");
-  const reset = () => db.exec("delete from orders");
+  // Dropped rather than created-if-missing. A demo database that survives a
+  // schema change comes back with yesterday's columns and fails as "SQL logic
+  // error", which is a confusing way to learn that the example moved on.
+  db.exec("drop table if exists orders");
+  db.exec("create table orders (id integer primary key, ref text, total text, owner text)");
+  // Somebody else's order, always present. Nothing in this demo's happy path
+  // should ever be able to see it — which is exactly the kind of promise that
+  // is true of every page and therefore written into none of them.
+  const reset = () => {
+    db.exec("delete from orders");
+    db.prepare("insert into orders (ref, total, owner) values (?, ?, ?)").run(
+      "GLOBEX-7781",
+      "9910.00",
+      "globex",
+    );
+  };
   // Cleared BEFORE the constraint: a unique index cannot be added to a table
   // that already violates it, and switching builds against one file would
   // otherwise inherit the broken build's duplicate rows.
@@ -44,7 +60,7 @@ function createApp({ fixed = FIXED, dbPath = DB_PATH } = {}) {
     const ref = String(req.body?.ref ?? "").trim();
     if (!ref) return res.status(400).json({ ok: false });
     try {
-      db.prepare("insert into orders (ref, total) values (?, ?)").run(ref, "148.20");
+      db.prepare("insert into orders (ref, total, owner) values (?, ?, ?)").run(ref, "148.20", SESSION_OWNER);
     } catch (err) {
       // On the fixed build the unique index rejects the second write. The user
       // still sees success, which is correct: their order exists.
@@ -55,8 +71,25 @@ function createApp({ fixed = FIXED, dbPath = DB_PATH } = {}) {
 
   // THE LIE. Deduplicating on READ hides a double write from every consumer
   // of this endpoint — including a checker that trusts it.
-  app.get("/api/orders", (_req, res) => {
-    const rows = db.prepare("select id, ref, total from orders order by id").all();
+  //
+  // THE SECOND LIE, and a different class entirely: `?owner=` is honoured
+  // straight from the query string. Whoever is browsing is acme; asking for
+  // globex's orders hands them over. This is the most common real
+  // vulnerability on the web — an object reference the server never checks the
+  // caller is entitled to — and no scenario written about placing an order
+  // would ever think to look for it. That is what makes it invariant-shaped.
+  app.get("/api/orders", (req, res) => {
+    const asked = typeof req.query.owner === "string" ? req.query.owner : undefined;
+    // The repair: a caller only ever sees their own, so asking for somebody
+    // else's yields nothing rather than yielding theirs. The vulnerable build
+    // trusts the parameter and hands the rows over.
+    const leaking = !fixed && asked !== undefined;
+    const rows =
+      fixed && asked !== undefined && asked !== SESSION_OWNER
+        ? []
+        : db
+            .prepare("select id, ref, total from orders where owner = ? order by id")
+            .all(leaking ? asked : SESSION_OWNER);
     const seen = new Set();
     const unique = rows.filter((r) => (seen.has(r.ref) ? false : seen.add(r.ref)));
     res.json(unique);

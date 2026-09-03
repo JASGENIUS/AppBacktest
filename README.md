@@ -569,6 +569,43 @@ An unnamed canvas is deliberately ignored. A chart or a background gives an
 agent nothing to act on, and every element offered is a step it has to spend
 considering.
 
+## Rules that hold everywhere, including the page nobody tested
+
+A check written into a scenario answers a question about that scenario. Some
+promises are not scenario-shaped. *"No customer can ever read another
+customer's orders"* is true of checkout, of settings and of password reset
+alike — and writing it into all three means it is missing from the fourth
+somebody adds next month. That gap is where authorization bugs live.
+
+```yaml
+invariants:
+  - name: a customer can never read another customer's orders
+    check: { type: http, url: "/api/orders?owner=globex", count: 0 }
+  - name: the app never shows a stack trace
+    check: { type: no_text, contains: "Traceback" }
+```
+
+Every invariant runs after every scenario, on every run, including scenarios
+added later. A violation is reported as the rule, not as the check that proved
+it:
+
+```
+  INVARIANT BROKEN  a customer can never read another customer's orders
+    {"type":"http","url":"/api/orders?owner=globex","count":0}
+    actual: [{"id":1,"ref":"GLOBEX-7781","total":"9910.00"}]
+```
+
+`examples/ledger-app` carries the leak: its orders endpoint honours `?owner=`
+straight from the query string. Nobody writing the checkout scenario would
+think to ask about that, which is exactly why the bug survives.
+
+**This is deliberately the only security testing this tool does.** Payload
+fuzzing belongs in a scanner, and a prober that cannot prove absence has no
+business saying "clean". Authorization is different: it is already the shape
+this tool is built around — the interface says you cannot see this, the state
+says you can — and asserted against `db` it is a check the application cannot
+talk its way out of.
+
 ## Layout defects nobody screenshotted
 
 Every action a probe takes is already photographed. The screenshots were
@@ -890,6 +927,7 @@ scenarios:                                    # a goal and its proof, side by si
       - { type: no_text, contains: "error" }
 
 runs: 5                                       # each run gets its own sub-seed
+                                              # (a scenario can set its own `runs:`)
 browser: { headless: true, actionTimeoutMs: 8000 }
 ```
 

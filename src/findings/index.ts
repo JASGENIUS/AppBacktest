@@ -64,6 +64,12 @@ function reproduction(record: RunRecord): string[] {
 }
 
 function describeCheck(r: CheckResult): string {
+  // The rule leads. A reader scanning findings needs to know WHICH promise the
+  // app broke before they need the query that proved it.
+  return r.invariant ? `invariant “${r.invariant}” — ${describeCheckShape(r)}` : describeCheckShape(r);
+}
+
+function describeCheckShape(r: CheckResult): string {
   const c = r.check;
   switch (c.type) {
     case "db":

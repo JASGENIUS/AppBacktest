@@ -253,7 +253,10 @@ export async function replayRun(record: RunRecord, deps: ReplayDeps): Promise<Ru
         // feedback that lands after the last click (same rule as live runs).
         await collectLateIncidents(driver, steps);
         const transients = steps.flatMap((s) => s.incidents.transientMessages);
-        checkResults = await runChecks(record.checks, driver, config.app.url, { transients });
+        checkResults = await runChecks(record.checks, driver, config.app.url, {
+          transients,
+          ...(record.invariants ? { invariants: record.invariants } : {}),
+        });
         const errored = checkResults.filter((r) => r.errored);
         if (errored.length > 0) {
           inconclusive(-1, `check could not evaluate: ${errored[0]!.detail ?? "transport error"}`);
@@ -307,6 +310,7 @@ export async function replayRun(record: RunRecord, deps: ReplayDeps): Promise<Ru
     app: { name: config.app.name, url: config.app.url },
     configHash: record.configHash,
     checks: record.checks,
+    ...(record.invariants ? { invariants: record.invariants } : {}),
     startedAt,
     finishedAt: new Date().toISOString(),
     steps,

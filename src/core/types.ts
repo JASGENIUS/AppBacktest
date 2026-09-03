@@ -228,7 +228,24 @@ export interface ConcurrentActorConfig {
   goal: string;
 }
 
+/**
+ * A rule that must hold on EVERY run, rather than a question about one flow.
+ *
+ * A check written into a scenario is missing from the scenario somebody adds
+ * next month, and that gap is exactly where authorization bugs live. An
+ * invariant asserted against the database — "no row is ever readable across a
+ * tenant boundary" — is a BOLA test the application cannot talk its way out of,
+ * which is why this is the one security-shaped feature this tool builds.
+ */
+export interface InvariantConfig {
+  /** What the rule IS, in a person's words. Reported verbatim when it breaks. */
+  name: string;
+  check: CheckConfig;
+}
+
 export interface ScenarioConfig {
+  /** Probes for this scenario alone, overriding the top-level `runs`. */
+  runs?: number;
   /** Persona key (from `personas`) or an inline persona object. Single-actor scenarios. */
   persona?: string | PersonaConfig;
   goal?: string;
@@ -319,7 +336,9 @@ export interface AppBacktestConfig {
   provider: ProviderConfig;
   personas: Record<string, PersonaConfig>;
   scenarios: Record<string, ScenarioConfig>;
-  /** Runs per scenario. Each gets sub-seed `${seed}:${scenarioKey}:${i}`. */
+  /** Rules checked on every run of every scenario. */
+  invariants?: InvariantConfig[];
+  /** Default runs per scenario; a scenario's own `runs` overrides it. */
   runs: number;
   browser: BrowserConfig;
   observers: ObserverConfig;
@@ -381,6 +400,8 @@ export interface RunPlan {
   goal: string;
   persona: ResolvedPersona;
   checks: CheckConfig[];
+  /** Always-on rules, evaluated after the scenario's own checks. */
+  invariants?: InvariantConfig[];
   /** Present for multi-user scenarios; the fields above describe actor 0. */
   actors?: ResolvedActor[];
 }
@@ -651,6 +672,13 @@ export interface CheckResult {
   detail?: string;
   /** Poll attempts before settling (evaluators poll failing checks up to ~4s). */
   attempts?: number;
+  /**
+   * The invariant this result came from, when it is not a scenario check.
+   * Present so a report can say which RULE broke rather than describing the
+   * check shape — "no customer can read another customer's orders" is the
+   * finding; "db count 0, got 3" is only its evidence.
+   */
+  invariant?: string;
 }
 
 /** setup_failed > technical > check_error > assertion (precedence). */
@@ -709,6 +737,12 @@ export interface RunRecord {
   configHash: string;
   /** The checks, frozen verbatim (promoted fixtures grade against THESE). */
   checks: CheckConfig[];
+  /**
+   * The invariants in force when this ran, frozen the same way. A fixture
+   * promoted because it broke a rule has to be regradeable against that rule,
+   * even after somebody edits the config.
+   */
+  invariants?: InvariantConfig[];
   upload?: UploadArtifact;
   startedAt: string;
   finishedAt: string;

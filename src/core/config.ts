@@ -153,8 +153,18 @@ const concurrentActorSchema = z
   })
   .strict();
 
+const invariantSchema = z
+  .object({
+    // Required: a violation is reported as the rule it broke, and "db count 0,
+    // got 3" is evidence rather than a finding anybody can act on.
+    name: z.string().min(3, "an invariant needs a name describing the rule"),
+    check: checkSchema,
+  })
+  .strict();
+
 const scenarioSchema = z
   .object({
+    runs: z.number().int().min(1).max(50).optional(),
     concurrent: z.array(concurrentActorSchema).min(2).max(6).optional(),
     persona: z.union([z.string().min(1), personaSchema]).optional(),
     goal: z.string().min(8, "goal must be at least 8 characters").optional(),
@@ -281,6 +291,7 @@ const configSchema = z
     provider: providerSchema,
     personas: z.record(z.string(), personaSchema).default({}),
     scenarios: z.record(z.string(), scenarioSchema),
+    invariants: z.array(invariantSchema).optional(),
     runs: z.number().int().min(1).max(50).default(1),
     browser: browserSchema.default({
       headless: true,
