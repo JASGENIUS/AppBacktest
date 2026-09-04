@@ -906,8 +906,39 @@ npx appbacktest init      # writes appbacktest.yaml + .backtests/ + gitignore sp
 npx appbacktest run       # exit code = number of failed runs
 ```
 
-`init` reads the project instead of asking about it — the framework, the dev
-script, the port and the routes are all already in the repository:
+`init` asks one question, because there is exactly one thing your repository
+cannot tell it — which model the probes should think with:
+
+```
+Which model should the probes think with?
+
+  1) Anthropic (Claude)               best at UI reasoning
+  2) OpenAI
+  3) Any OpenAI-compatible endpoint   NVIDIA NIM free tier, Ollama, LM Studio
+  4) Not now — I'll set it up later
+
+> 1
+Model [claude-opus-5]:
+Paste your Anthropic API key (Enter to skip): ***
+  ✓ claude-opus-5 responded in 840ms
+```
+
+The key is spent once, immediately, on a one-token call. A typo fails here in
+two seconds instead of three minutes into a browser run, which is where an
+unverified key normally fails and where it costs the most. It is written to
+`.env` (never to `appbacktest.yaml`, which gets committed), `.env` is added to
+`.gitignore`, and it is never echoed back to the terminal.
+
+If a key is missing at run time, `run` offers the same prompt rather than
+dead-ending — same for a missing Playwright browser, the other thing a fresh
+install trips over.
+
+There is no prompt without a human to answer it: no TTY, `CI=1`, or
+`appbacktest init --yes` all write the defaults silently, exactly as before.
+
+Everything else `init` reads from the project instead of asking about it — the
+framework, the dev script, the port and the routes are all already in the
+repository:
 
 ```
 ✓ appbacktest.yaml created — Next.js detected
@@ -982,7 +1013,7 @@ final DOM.
 
 | Command | What it does | Exit code |
 |---|---|---|
-| `appbacktest init` | scaffold config + artifact tree | |
+| `appbacktest init [-y/--yes]` | pick a provider (verified on the spot), scaffold config + artifact tree; `--yes` writes the defaults without prompting | |
 | `appbacktest run [--seed N] [--scenario name] [--mode M] [--video] [--headed] [--watch]` | run the backtest, streaming every step (`--watch` = visible browser, slowed, cursor + HUD) | failed runs |
 | `appbacktest replay <runId>` | strict replay — recorded trace, recorded perturbations, **no LLM ever** | 0 fixed · 1 reproduced · 2 diverged · 3 inconclusive |
 | `appbacktest promote <runId>` | copy run + evidence into `.backtests/regressions/` (commit that dir) | |

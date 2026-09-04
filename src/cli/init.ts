@@ -8,8 +8,10 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join } from "node:path";
 import pc from "picocolors";
 import { detectProject, suggestScenarios, type DetectedProject } from "./detect";
+import { ensureGitignored, upsertEnvKey, type UpsertOutcome } from "./envFile";
+import { DEFAULT_PROVIDER_YAML, type WizardChoice } from "./wizard";
 
-const CONFIG_TEMPLATE = `# AppBacktest configuration — https://github.com/JASGENIUS/AppBacktest
+const templateConfig = (providerYaml: string) => `# AppBacktest configuration — https://github.com/JASGENIUS/AppBacktest
 # Probes (AI-simulated users) pursue goals through your real UI; deterministic checks
 # verify what actually happened; failures become replayable regressions.
 
@@ -22,16 +24,8 @@ app:
   # An endpoint that restores pristine state before each run:
   # resetHook: { method: POST, url: /api/test/reset }
 
-provider:
-  type: anthropic          # needs ANTHROPIC_API_KEY in .env
-  model: claude-opus-5
-  effort: low
-  # Any OpenAI-compatible endpoint (NVIDIA NIM free tier, OpenAI, Ollama):
-  # type: openai_compatible
-  # baseUrl: https://integrate.api.nvidia.com/v1
-  # model: nvidia/nemotron-3-super-120b-a12b
-  # apiKeyEnv: NVIDIA_API_KEY        # omit for keyless endpoints
-  # Zero-key deterministic alternative (decisions from a JSON file):
+${providerYaml}
+  # Zero-key deterministic alternative (decisions from a recorded JSON file):
   # type: fixture
   # path: ./fixtures/my-scenario.json
 
@@ -78,8 +72,8 @@ const GITIGNORE_STANZA = `
  * guess is visible in the file rather than discovered three runs later. Nothing
  * is applied silently — this is a file the person is expected to edit.
  */
-function buildConfig(project: DetectedProject): string {
-  if (!project.framework && !project.command) return CONFIG_TEMPLATE;
+function buildConfig(project: DetectedProject, providerYaml: string): string {
+  if (!project.framework && !project.command) return templateConfig(providerYaml);
 
   const scenarios = suggestScenarios(project);
   const notes = project.notes.map((n) => `#   - ${n}`).join("\n");
@@ -123,10 +117,7 @@ app:
 ${project.command ? `  command: ${project.command}\n` : ""}  # STRONGLY recommended for stateful apps — part of the determinism contract:
   # resetHook: { method: POST, url: /api/test/reset }
 
-provider:
-  type: anthropic          # needs ANTHROPIC_API_KEY in .env
-  model: claude-opus-5
-  effort: low
+${providerYaml}
   # Zero-key deterministic alternative:
   # type: fixture
   # path: ./fixtures/my-scenario.json
@@ -151,15 +142,22 @@ browser: { headless: true, actionTimeoutMs: 8000 }
 `;
 }
 
-export function initProject(cwd: string): void {
+export interface InitOptions {
+  /** The wizard's answer, when a human was there to give one. */
+  provider?: WizardChoice;
+}
+
+export function initProject(cwd: string, opts: InitOptions = {}): void {
   const configPath = join(cwd, "appbacktest.yaml");
   if (existsSync(configPath)) {
     throw new Error("appbacktest.yaml already exists — refusing to overwrite it");
   }
   // Read the project rather than asking about it: the framework, the dev
-  // script, the port and the routes are all already in the repository.
+  // script, the port and the routes are all already in the repository. The
+  // provider is the one thing the repository cannot know, so it is the one
+  // thing the wizard asks about — and its absence just means the default.
   const project = detectProject(cwd);
-  writeFileSync(configPath, buildConfig(project));
+  writeFileSync(configPath, buildConfig(project, opts.provider?.providerYaml ?? DEFAULT_PROVIDER_YAML));
 
   mkdirSync(join(cwd, ".backtests", "runs"), { recursive: true });
   mkdirSync(join(cwd, ".backtests", "regressions"), { recursive: true });
@@ -185,8 +183,49 @@ export function initProject(cwd: string): void {
   }
   console.log(pc.green("✓ .backtests/ tree created (runs/ + reports/ gitignored, regressions/ committed)"));
   console.log(pc.green("✓ .env.example created"));
-  console.log(`\nNext steps:
-  1. Edit ${pc.bold("appbacktest.yaml")} — point app.url at your app, write a goal + checks
-  2. Set ${pc.bold("ANTHROPIC_API_KEY")} in .env (or use the fixture provider)
-  3. ${pc.bold("npx appbacktest run")}   (add --headed to watch the browser)`);
+
+  const secret = opts.provider?.env;
+  if (secret) {
+    // .env.example has always been written here; this is the first thing that
+    // writes a real .env, so it is the first thing that has to protect it.
+    const outcome = upsertEnvKey(cwd, secret.key, secret.value);
+    ensureGitignored(cwd, ".env");
+    console.log(reportEnvWrite(outcome, secret.key));
+  }
+
+  printNextSteps(opts.provider);
+}
+
+/**
+ * Say what happened to the key. The refusals matter more than the success: a
+ * key silently not written looks identical to a key written, right up until
+ * the first run fails for a reason that points at the wrong thing.
+ */
+export function reportEnvWrite(outcome: UpsertOutcome, key: string): string {
+  switch (outcome) {
+    case "written":
+      return pc.green(`✓ ${key} written to .env (.env added to .gitignore)`);
+    case "kept-existing":
+      return pc.yellow(`⚠ ${key} already had a value in .env — left it alone`);
+    case "tracked-by-git":
+      return pc.yellow(
+        `⚠ .env is tracked by git — refusing to write ${key} into a committed file.\n` +
+          `  Run: git rm --cached .env    then re-run, and the key will be written to an ignored .env.`,
+      );
+  }
+}
+
+function printNextSteps(choice?: WizardChoice): void {
+  if (choice?.summary) console.log(pc.dim(`\n${choice.summary}`));
+  const keyStep = choice?.env
+    ? null
+    : `Set your provider's API key in ${pc.bold(".env")} (or use the fixture provider)`;
+  const steps = [
+    `Edit ${pc.bold("appbacktest.yaml")} — point app.url at your app, write a goal + checks`,
+    keyStep,
+    `${pc.bold("npx appbacktest run")}   (add --headed to watch the browser)`,
+  ].filter((s): s is string => s !== null);
+
+  console.log("\nNext steps:");
+  steps.forEach((step, i) => console.log(`  ${i + 1}. ${step}`));
 }

@@ -11,7 +11,7 @@ import "dotenv/config";
 import { Command } from "commander";
 import pc from "picocolors";
 import { cpSync, existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   appbacktestVersion,
   loadContext,
@@ -25,7 +25,14 @@ import { printReplayResult } from "../reporting/terminal";
 import { printCoverage } from "./coverage";
 import { runMutations } from "./mutate";
 import { runCompare } from "./compare";
-import { initProject } from "./init";
+import { initProject, reportEnvWrite } from "./init";
+import { spawnSync } from "node:child_process";
+import { loadConfig } from "../core/config";
+import { verifyProvider } from "../providers/verify";
+import { ensureGitignored, upsertEnvKey } from "./envFile";
+import { offerPreflightFix } from "./fixups";
+import { PreflightError } from "./preflight";
+import { createTerminalIO, isInteractive, runProviderWizard, type WizardChoice } from "./wizard";
 import { MODES, isTestMode, type TestMode } from "../core/modes";
 
 const program = new Command();
@@ -46,13 +53,31 @@ function die(err: unknown): never {
 program
   .command("init")
   .description("scaffold appbacktest.yaml, the .backtests/ tree, and the gitignore split")
-  .action(() => {
+  .option("-y, --yes", "skip the setup prompts and write the defaults", false)
+  .action(async (opts: { yes: boolean }) => {
     try {
-      initProject(process.cwd());
+      // No TTY means CI, a container, or a pipe. The scaffold is identical
+      // there to what it was before the wizard existed — a setup step that
+      // behaves differently in CI than on a laptop is worse than none.
+      const provider = opts.yes || !isInteractive() ? undefined : await promptForProvider();
+      initProject(process.cwd(), { provider });
     } catch (err) {
       die(err);
     }
   });
+
+async function promptForProvider(): Promise<WizardChoice> {
+  const io = createTerminalIO();
+  try {
+    return await runProviderWizard({
+      io,
+      env: process.env,
+      verify: (probe) => verifyProvider(probe),
+    });
+  } finally {
+    io.close();
+  }
+}
 
 program
   .command("run")
@@ -72,20 +97,82 @@ program
       const seed = opts.seed ?? String(Math.floor(Math.random() * 900000) + 100000);
       console.log(`${pc.bold("AppBacktest")} ${pc.dim(`v${appbacktestVersion}`)} · seed ${pc.bold(seed)}`);
       if (opts.watch) console.log(pc.dim("watch mode: slowed down so you can follow along\n"));
-      const report = await runBacktest({
-        configPath: opts.config,
-        seed,
-        scenario: opts.scenario,
-        headed: opts.headed,
-        watch: opts.watch,
-        ...(opts.mode ? { mode: opts.mode as TestMode } : {}),
-        ...(opts.video ? { video: true } : {}),
-      });
+      const start = () =>
+        runBacktest({
+          configPath: opts.config,
+          seed,
+          scenario: opts.scenario,
+          headed: opts.headed,
+          watch: opts.watch,
+          ...(opts.mode ? { mode: opts.mode as TestMode } : {}),
+          ...(opts.video ? { video: true } : {}),
+        });
+
+      let report;
+      try {
+        report = await start();
+      } catch (err) {
+        // A missing key or browser is the most common way a first run fails,
+        // and both are fixable from right here. Anything else, or a declined
+        // offer, falls through to the original error unchanged.
+        if (!(err instanceof PreflightError) || !(await offerFix(err, opts.config))) throw err;
+        report = await start();
+      }
       process.exit(Math.min(report.totals.failed + report.totals.setupFailed, 100));
     } catch (err) {
       die(err);
     }
   });
+
+/**
+ * Install Chromium without a shell and without a PATH lookup.
+ *
+ * The naive version is `spawnSync("npx", [...], { shell: true })`. On Windows
+ * that goes through cmd.exe, which resolves a bare command name from the
+ * CURRENT DIRECTORY before PATH — and this tool's current directory is
+ * somebody else's repository, by design. A checked-out project containing an
+ * `npx.cmd` at its root would get it executed the moment someone said yes to
+ * the prompt. Resolving Playwright's own CLI and running it under this Node
+ * binary removes the shell, the PATH search and the ambiguity together.
+ */
+function installChromium(): boolean {
+  let cli: string;
+  try {
+    cli = join(dirname(require.resolve("playwright/package.json")), "cli.js");
+  } catch {
+    console.log(pc.yellow("  Could not locate Playwright's installer — run: npx playwright install chromium"));
+    return false;
+  }
+  return spawnSync(process.execPath, [cli, "install", "chromium"], { stdio: "inherit" }).status === 0;
+}
+
+/**
+ * Offer to fix a preflight blocker in place. Returns true only when something
+ * changed, so a declined offer reports the original failure and nothing else.
+ */
+async function offerFix(err: PreflightError, configPath: string): Promise<boolean> {
+  // Checked before opening the interface, not inside it: attaching readline to
+  // a piped stdin in CI consumes input meant for something else.
+  if (!isInteractive()) return false;
+
+  const io = createTerminalIO();
+  try {
+    return await offerPreflightFix(err, loadConfig(configPath).provider, {
+      io,
+      env: process.env,
+      interactive: isInteractive(),
+      verify: (probe) => verifyProvider(probe),
+      installBrowser: installChromium,
+      writeKey: (key, value) => {
+        const outcome = upsertEnvKey(process.cwd(), key, value);
+        ensureGitignored(process.cwd(), ".env");
+        console.log(reportEnvWrite(outcome, key));
+      },
+    });
+  } finally {
+    io.close();
+  }
+}
 
 program
   .command("replay")
