@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "functions": {
+    "src/app/api/queues/deliver/route.ts": {
+      "maxDuration": 60,
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "pulse-deliver",
+          "retryAfterSeconds": 5,
+          "maxDeliveries": 6
+        }
+      ]
+    }
+  }
+}

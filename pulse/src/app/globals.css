@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Inter, system-ui, sans-serif;
+  --color-ink: #f5f5f7;
+  --color-muted: #8e8e93;
+  --color-faint: #48484a;
+  --color-surface: #111113;
+  --color-raised: #1c1c1e;
+  --color-line: #2c2c2e;
+  --color-accent: #0a84ff;
+  --color-danger: #ff453a;
+  --color-ok: #30d158;
+  --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+html,
+body {
+  background: #000;
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+body {
+  font-family: var(--font-sans);
+  min-height: 100dvh;
+}
+
+input,
+textarea,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+/* iOS zooms into inputs under 16px; keep fields at 16px+. */
+input,
+textarea {
+  font-size: 17px;
+}
+
+.pt-safe { padding-top: max(env(safe-area-inset-top), 16px); }
+.pb-safe { padding-bottom: max(env(safe-area-inset-bottom), 16px); }
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes drop-in {
+  from { opacity: 0; transform: translateY(-14px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+.animate-rise { animation: rise 420ms var(--ease-ios) both; }
+.animate-drop { animation: drop-in 520ms var(--ease-ios) both; }
+
+.pressable { transition: transform 160ms var(--ease-ios), opacity 160ms ease; }
+.pressable:active { transform: scale(0.97); opacity: 0.85; }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise, .animate-drop { animation: none; }
+  .pressable { transition: none; }
+}
