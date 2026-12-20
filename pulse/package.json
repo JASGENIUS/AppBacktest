@@ -14,7 +14,7 @@
     "vapid": "node scripts/gen-keys.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": "22.x"
   },
   "dependencies": {
     "@vercel/blob": "3.0.0",
