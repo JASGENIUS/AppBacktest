@@ -33,7 +33,11 @@ export type StoredIcon = { bytes: Uint8Array; contentType: string };
 
 export type Settings = { appIconId: string | null; updatedAt: string };
 
-const memory = new Map<string, { data: Uint8Array; contentType: string }>();
+// Shared through globalThis so every server bundle in the process sees the same data.
+const memoryKey = Symbol.for("pulse.memoryStore");
+const memory: Map<string, { data: Uint8Array; contentType: string }> = ((
+  globalThis as Record<symbol, unknown>
+)[memoryKey] ??= new Map()) as Map<string, { data: Uint8Array; contentType: string }>;
 
 export function newId(): string {
   return randomBytes(16).toString("hex");

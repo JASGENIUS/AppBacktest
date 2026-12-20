@@ -1,6 +1,10 @@
 import type { MetadataRoute } from "next";
+import { appIconUrl } from "@/lib/app-icon";
 
-export default function manifest(): MetadataRoute.Manifest {
+export const dynamic = "force-dynamic";
+
+export default async function manifest(): Promise<MetadataRoute.Manifest> {
+  const [small, large] = await Promise.all([appIconUrl(192), appIconUrl(512)]);
   return {
     id: "/",
     name: "Pulse",
@@ -13,8 +17,8 @@ export default function manifest(): MetadataRoute.Manifest {
     background_color: "#000000",
     theme_color: "#000000",
     icons: [
-      { src: "/api/app-icon?size=192", sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: "/api/app-icon?size=512", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: small, sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: large, sizes: "512x512", type: "image/png", purpose: "any" },
     ],
   };
 }

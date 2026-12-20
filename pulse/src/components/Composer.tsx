@@ -53,6 +53,11 @@ function initialNotifyState(): NotifyState {
   return "checking";
 }
 
+// Which app icon this Home Screen install was created with. A fresh install has
+// fresh storage, so the first value recorded is the icon iOS just fetched.
+const INSTALLED_ICON_KEY = "pulse.installedIcon.v1";
+const iconKey = (id: string | null) => id ?? "default";
+
 const iconUrl = (id: string | null) => (id ? `/api/icons/${id}` : "/api/app-icon?size=192");
 
 export function Composer({ onLocked }: { onLocked: () => void }) {
@@ -63,6 +68,7 @@ export function Composer({ onLocked }: { onLocked: () => void }) {
   const [body, setBody] = useState(draft.body ?? "");
   const [iconId, setIconId] = useState<string | null>(draft.iconId ?? null);
   const [appIconId, setAppIconId] = useState<string | null>(null);
+  const [installedIcon, setInstalledIcon] = useState<string | null>(null);
   const [delay, setDelay] = useState<DelayChoice>(draft.delay ?? 10);
   const [customValue, setCustomValue] = useState(draft.customValue ?? "5");
   const [customUnit, setCustomUnit] = useState<Unit>(draft.customUnit ?? "min");
@@ -97,7 +103,16 @@ export function Composer({ onLocked }: { onLocked: () => void }) {
   useEffect(() => {
     refreshConfigs();
     api<{ appIconId: string | null }>("/api/settings")
-      .then((r) => setAppIconId(r.appIconId))
+      .then((r) => {
+        setAppIconId(r.appIconId);
+        if (!isStandalone()) return;
+        let recorded = localStorage.getItem(INSTALLED_ICON_KEY);
+        if (!recorded) {
+          recorded = iconKey(r.appIconId);
+          localStorage.setItem(INSTALLED_ICON_KEY, recorded);
+        }
+        setInstalledIcon(recorded);
+      })
       .catch(() => {});
   }, [refreshConfigs]);
 
@@ -185,6 +200,9 @@ export function Composer({ onLocked }: { onLocked: () => void }) {
         headers: { "Content-Type": image.type },
       });
       setIconId(id);
+      // iPhone only ever shows the app's own icon on notifications, so a picked
+      // picture becomes the app icon straight away.
+      await makeAppIcon(id);
     } catch (err) {
       handleError(err);
     } finally {
@@ -197,10 +215,6 @@ export function Composer({ onLocked }: { onLocked: () => void }) {
     try {
       const r = await api<{ appIconId: string | null }>("/api/app-icon", { method: "POST", json: { iconId: id } });
       setAppIconId(r.appIconId);
-      setToast({
-        kind: "ok",
-        text: id ? "App icon set. Re-add Pulse to your Home Screen to apply it." : "Default app icon restored.",
-      });
     } catch (err) {
       handleError(err);
     }
@@ -244,6 +258,7 @@ export function Composer({ onLocked }: { onLocked: () => void }) {
         : `Send in ${describeDelay(delaySeconds)}`;
   // On iPhone, the notification shows the Home Screen icon, not a per-message image.
   const iconIsApp = iconId === appIconId;
+  const needsReinstall = installedIcon !== null && installedIcon !== iconKey(appIconId);
 
   return (
     <main className="pt-safe mx-auto max-w-md px-4 pb-40">
@@ -253,6 +268,7 @@ export function Composer({ onLocked }: { onLocked: () => void }) {
       </header>
 
       <NotifyCard state={notify} onEnable={enableNotifications} />
+      {needsReinstall && <ReinstallCard iconUrl={iconUrl(appIconId)} />}
 
       <section className="animate-rise mt-3">
         <LockScreenPreview title={title.trim()} body={body.trim()} iconUrl={iconUrl(iconId)} />
@@ -299,12 +315,10 @@ export function Composer({ onLocked }: { onLocked: () => void }) {
       </section>
 
       <div className="mt-2 flex items-start justify-between gap-3 px-1 text-[13px] leading-snug text-muted">
-        {iconId === null ? (
-          <span>Tap the icon to use your own picture.</span>
-        ) : iconIsApp ? (
-          <span>This is your app icon, so it shows on iPhone notifications.</span>
+        {iconIsApp ? (
+          <span>{iconId === null ? "Tap the icon to use your own picture." : "This picture is your app icon."}</span>
         ) : (
-          <span>iPhone shows the Home Screen icon on notifications.</span>
+          <span>iPhone will show your current app icon, not this picture.</span>
         )}
         <span className="flex shrink-0 gap-3">
           {iconId !== null && !iconIsApp && (
@@ -313,7 +327,14 @@ export function Composer({ onLocked }: { onLocked: () => void }) {
             </button>
           )}
           {iconId !== null && (
-            <button type="button" className="text-muted underline-offset-2 hover:underline" onClick={() => setIconId(null)}>
+            <button
+              type="button"
+              className="text-muted underline-offset-2 hover:underline"
+              onClick={() => {
+                setIconId(null);
+                makeAppIcon(null);
+              }}
+            >
               Reset
             </button>
           )}
@@ -488,6 +509,23 @@ function NotifyCard({ state, onEnable }: { state: NotifyState; onEnable: () => v
           Enable notifications
         </button>
       )}
+    </div>
+  );
+}
+
+function ReinstallCard({ iconUrl }: { iconUrl: string }) {
+  return (
+    <div className="animate-rise mt-2 flex gap-3 rounded-2xl border border-line bg-surface p-4">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={iconUrl} alt="" className="h-12 w-12 shrink-0 rounded-[12px] object-cover" />
+      <div className="min-w-0">
+        <div className="text-[17px] font-semibold">One step to show your icon</div>
+        <p className="mt-1 text-[15px] leading-snug text-muted">
+          iPhone only picks up an app icon when the app is added. Press and hold Pulse on your Home Screen → Remove App →
+          Delete, then open this link in Safari and choose Share → Add to Home Screen. You&apos;ll unlock Pulse and allow
+          notifications once more.
+        </p>
+      </div>
     </div>
   );
 }
